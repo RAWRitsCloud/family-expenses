@@ -202,6 +202,12 @@ body,
 
 /* ---------- Base ---------- */
 
+.login-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #09256c url("/login-background.svg") center / cover no-repeat;
+}
+
 /* Keep the app clear of the notch / home indicator when installed as a PWA
    (viewport-fit=cover). env() resolves to 0 everywhere else. */
 body {

@@ -10,7 +10,7 @@ export default function Login() {
   };
 
   return (
-    <div className="container-fluid bg-light min-vh-100 d-flex align-items-center justify-content-center p-3">
+    <div className="container-fluid login-page min-vh-100 d-flex align-items-center justify-content-center p-3">
       <div className="card border-0 shadow-sm rounded-4 p-4 p-md-5 w-100" style={{ maxWidth: "420px" }}>
         
         {/* Brand Header */}
