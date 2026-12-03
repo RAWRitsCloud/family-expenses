@@ -7,3 +7,195 @@
 .input-group-sm > .form-select {
   font-size: 16px;
 }
+
+/* Brand accent: Bootstrap ships a compiled stylesheet (not Sass), so most
+   "primary" components bake in literal #0d6efd hex values rather than
+   referencing a variable — overriding --bs-primary alone wouldn't retheme
+   them. Utilities (.text-primary, .bg-primary, .border-primary, nav-pills
+   active state) DO read --bs-primary-rgb, so those two layers need setting
+   together: the root vars below cover the utilities, the component rules
+   cover .btn-primary/.btn-outline-primary/focus rings/checkboxes. */
+:root {
+  --bs-primary: #0d9488;
+  --bs-primary-rgb: 13, 148, 136;
+  --bs-primary-text-emphasis: #0f766e;
+  --bs-primary-bg-subtle: #ccfbf1;
+  --bs-primary-border-subtle: #5eead4;
+  --bs-link-color: #0d9488;
+  --bs-link-color-rgb: 13, 148, 136;
+  --bs-link-hover-color: #0f766e;
+  --bs-link-hover-color-rgb: 15, 118, 110;
+}
+.btn-primary {
+  --bs-btn-bg: #0d9488;
+  --bs-btn-border-color: #0d9488;
+  --bs-btn-hover-bg: #0f766e;
+  --bs-btn-hover-border-color: #0c6961;
+  --bs-btn-active-bg: #0c6961;
+  --bs-btn-active-border-color: #0b5c55;
+  --bs-btn-disabled-bg: #0d9488;
+  --bs-btn-disabled-border-color: #0d9488;
+  --bs-btn-focus-shadow-rgb: 45, 170, 157;
+}
+.btn-outline-primary {
+  --bs-btn-color: #0d9488;
+  --bs-btn-border-color: #0d9488;
+  --bs-btn-hover-bg: #0d9488;
+  --bs-btn-hover-border-color: #0d9488;
+  --bs-btn-active-bg: #0d9488;
+  --bs-btn-active-border-color: #0d9488;
+  --bs-btn-focus-shadow-rgb: 45, 170, 157;
+}
+.form-control:focus,
+.form-select:focus {
+  border-color: #5eead4;
+  box-shadow: 0 0 0 0.25rem rgba(13, 148, 136, 0.25);
+}
+.form-check-input:focus {
+  border-color: #5eead4;
+  box-shadow: 0 0 0 0.25rem rgba(13, 148, 136, 0.25);
+}
+.form-check-input:checked {
+  background-color: #0d9488;
+  border-color: #0d9488;
+}
+
+/* Dark mode, following the OS/browser prefers-color-scheme (see App.jsx).
+   Bootstrap deliberately keeps .bg-white/.bg-light/.text-dark as literal,
+   non-theme-reactive colors — but this app uses exactly those three classes
+   as its entire surface/ink language throughout every page. Retargeting them
+   at the var() level here gives the whole app a real dark theme without
+   touching every card and heading individually. */
+/* Bootstrap's own dark palette sets --bs-card-bg to var(--bs-body-bg) and
+   keeps tertiary-bg only ~10 RGB units lighter than body-bg — cards, the
+   page behind them, and shadows (which don't read at all on dark surfaces)
+   all collapse into one flat color. A first pass here widened that gap to
+   ~25 units, which read fine in isolated zoomed-in checks but still wasn't
+   enough once viewed as a whole, normal-sized page — a card still looked
+   like an outlined rectangle on the same black, not a lifted surface. This
+   gap needs to be large enough to read as two different surfaces at a
+   glance, not just measurably different in a color picker. */
+[data-bs-theme="dark"] {
+  --bs-body-bg: #0a0c0f;
+  --bs-tertiary-bg: #262c36;
+  --bs-secondary-bg: #333b48;
+  --bs-border-color: #5b6372;
+  --bs-border-color-translucent: #5b6372;
+  --bs-card-bg: #262c36;
+}
+/* The actual bug, found by inspecting computed styles rather than guessing
+   again: Bootstrap's compiled .card rule does `--bs-card-bg: var(--bs-body-bg)`
+   and then `background-color: var(--bs-card-bg)` IN THE SAME RULE. That
+   local redeclaration runs on every .card element itself, so it always wins
+   over whatever --bs-card-bg we set up at the root [data-bs-theme="dark"]
+   level — our root-level override was never actually reaching any card, no
+   matter what color we put there, which is why every previous "fix" to this
+   value visibly did nothing. The only way to win is to redeclare
+   --bs-card-bg again, directly on .card, after Bootstrap's own rule. */
+[data-bs-theme="dark"] .card {
+  --bs-card-bg: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 6px 16px rgba(0, 0, 0, 0.45) !important;
+}
+/* Bootstrap's table component paints every cell's own background from
+   --bs-table-bg, which it defines as var(--bs-body-bg) — fine when body-bg
+   and card-bg are nearly identical (light mode), but in dark mode each cell
+   was repainting itself near-black right over the lighter card underneath,
+   so a table never showed the card's "pop" at all, just uniform black rows
+   divided by border lines. Rows now sit on the same tone as the card, with
+   a one-step-lighter stripe on alternating rows (requires the .table-striped
+   class on the <table>) so adjacent rows are visually distinguishable too. */
+[data-bs-theme="dark"] .table {
+  --bs-table-bg: var(--bs-tertiary-bg);
+  --bs-table-striped-bg: var(--bs-secondary-bg);
+  --bs-table-hover-bg: var(--bs-secondary-bg);
+}
+[data-bs-theme="dark"] .bg-white {
+  background-color: var(--bs-tertiary-bg) !important;
+}
+/* .bg-light does double duty in this app: the outermost page wrapper on
+   every screen uses it to mean "the page itself" (should stay the darkest
+   tone), but lots of components also reach for it to mean "a muted surface
+   nested inside a card" (list rows, grouped form sections, input wells) —
+   in light mode both read as a similar near-white, so the distinction never
+   mattered until dark mode made "the page" and "a recessed surface inside a
+   card" need different colors. The page wrapper is always `.container-fluid`
+   too, so that compound selector (higher specificity) carries the dark page
+   color while every other .bg-light gets a lighter, visible grey — otherwise
+   those nested surfaces rendered the same near-black as the page behind them
+   and looked like plain unstyled black boxes. */
+[data-bs-theme="dark"] .bg-light {
+  background-color: var(--bs-secondary-bg) !important;
+}
+[data-bs-theme="dark"] .container-fluid.bg-light {
+  background-color: var(--bs-body-bg) !important;
+}
+[data-bs-theme="dark"] .text-dark {
+  color: var(--bs-body-color) !important;
+}
+[data-bs-theme="dark"] .border,
+[data-bs-theme="dark"] .border-top,
+[data-bs-theme="dark"] .border-bottom,
+[data-bs-theme="dark"] .border-start,
+[data-bs-theme="dark"] .border-end {
+  border-color: var(--bs-border-color) !important;
+}
+[data-bs-theme="dark"] .btn-light {
+  --bs-btn-color: var(--bs-body-color);
+  --bs-btn-bg: var(--bs-tertiary-bg);
+  --bs-btn-border-color: var(--bs-border-color);
+  --bs-btn-hover-color: var(--bs-body-color);
+  --bs-btn-hover-bg: var(--bs-secondary-bg);
+  --bs-btn-hover-border-color: var(--bs-border-color);
+  --bs-btn-active-color: var(--bs-body-color);
+  --bs-btn-active-bg: var(--bs-secondary-bg);
+  --bs-btn-active-border-color: var(--bs-border-color);
+}
+[data-bs-theme="dark"] .text-bg-light {
+  background-color: var(--bs-tertiary-bg) !important;
+  color: var(--bs-body-color) !important;
+}
+
+/* Ease the transition between themes (an OS toggle or a device waking into
+   night mode) rather than snapping, per the "no abrupt brightness jumps"
+   reduced-motion guidance — this one transition isn't itself motion-heavy
+   enough to need a prefers-reduced-motion guard. */
+body,
+.card,
+.bg-white,
+.bg-light,
+.form-control,
+.form-select {
+  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
+}
+
+/* Reserves room for the fixed mobile bottom tab bar (MobileNavBar) so page
+   content doesn't render underneath it. Only needed below the lg breakpoint,
+   where that bar is actually fixed — at lg+ the inline p-lg-4 padding is the
+   real bottom padding, so this must get out of the way there. */
+.pb-mobile-nav {
+  /* Bootstrap's spacing utilities (p-3, p-lg-4) compile with !important, so
+     this needs it too or the utility's own padding-bottom always wins. */
+  padding-bottom: calc(4.75rem + env(safe-area-inset-bottom)) !important;
+}
+@media (min-width: 992px) {
+  .pb-mobile-nav {
+    padding-bottom: 1.5rem !important;
+  }
+}
+
+/* Respect the OS-level motion setting: collapse every CSS transition/animation
+   to effectively instant. The bottom sheet, swipe-to-delete row and emoji
+   modal are driven by JS spring/settle logic that already checks
+   prefers-reduced-motion itself before animating; this covers everything
+   else (dark-mode fades, hovers, Bootstrap's own collapse/fade/dropdown). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

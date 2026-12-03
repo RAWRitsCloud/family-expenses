@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { Plus, Trash2, Search, ChevronRight, ChevronDown, ArrowLeft, SlidersHorizontal, Calculator } from "lucide-react";
+import { Plus, Trash2, Search, ChevronRight, ChevronDown, ArrowLeft, Calculator, Copy } from "lucide-react";
 import { getCategoryData, getFamilyData, isExpenseActive } from "../../api/expensesApi";
 import { useDocumentTitle } from "../../hooks/useDocumentTitle";
 import EmojiField from "../../components/EmojiField";
@@ -28,6 +28,123 @@ function formatDisplayDate(value) {
   });
 }
 
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+const SWIPE_REVEAL_WIDTH = 84;
+
+// Swipe-to-reveal delete for mobile list rows: the row tracks the finger 1:1
+// (no canned animation) and only springs to fully open/closed once released,
+// past a hidden-by-feel threshold. A tap on the open row closes it again
+// instead of acting on it, matching the native-app convention this mirrors.
+function SwipeToDeleteRow({ onDelete, disabled, children }) {
+  const rowRef = useRef(null);
+  const drag = useRef(null);
+  const [revealed, setRevealed] = useState(false);
+  const [dragVisible, setDragVisible] = useState(false);
+  const [prevDisabled, setPrevDisabled] = useState(disabled);
+
+  const setTranslate = (x, animate) => {
+    const el = rowRef.current;
+    if (!el) return;
+    el.style.transition = animate && !prefersReducedMotion() ? "transform 200ms ease" : "none";
+    el.style.transform = `translateX(${x}px)`;
+  };
+
+  // Render-time state sync ("previous render" pattern, not an effect):
+  // entering bulk-select mode should snap any open row shut immediately.
+  if (disabled !== prevDisabled) {
+    setPrevDisabled(disabled);
+    if (disabled) setRevealed(false);
+  }
+
+  useEffect(() => {
+    if (disabled) setTranslate(0, false);
+  }, [disabled]);
+
+  const onPointerDown = (e) => {
+    // Touch-only: a mouse click (especially via trackpad, which often drifts
+    // several pixels during the physical press) easily crosses the drag
+    // threshold below and would otherwise get misread as a swipe. This is a
+    // mobile affordance — desktop clicks should only ever select the row.
+    if (disabled || e.pointerType !== "touch") return;
+    drag.current = { startX: e.clientX, dragging: false, base: revealed ? -SWIPE_REVEAL_WIDTH : 0, offset: 0 };
+  };
+  const onPointerMove = (e) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = e.clientX - d.startX;
+    if (Math.abs(dx) > 6 && !d.dragging) {
+      d.dragging = true;
+      setDragVisible(true);
+    }
+    if (!d.dragging) return;
+    d.offset = Math.min(0, Math.max(-SWIPE_REVEAL_WIDTH, d.base + dx));
+    setTranslate(d.offset, false);
+  };
+  const onPointerUp = () => {
+    const d = drag.current;
+    drag.current = null;
+    setDragVisible(false);
+    if (!d || !d.dragging) return;
+    const shouldReveal = d.offset < -SWIPE_REVEAL_WIDTH / 2;
+    setRevealed(shouldReveal);
+    setTranslate(shouldReveal ? -SWIPE_REVEAL_WIDTH : 0, true);
+  };
+  const onClickCapture = (e) => {
+    if (drag.current?.dragging) {
+      e.stopPropagation();
+      e.preventDefault();
+      return;
+    }
+    if (revealed) {
+      e.stopPropagation();
+      e.preventDefault();
+      setRevealed(false);
+      setTranslate(0, true);
+    }
+  };
+
+  return (
+    <div className="position-relative overflow-hidden rounded-3">
+      {!disabled && (
+        <div
+          className="position-absolute top-0 end-0 bottom-0 d-flex"
+          style={{ visibility: revealed || dragVisible ? "visible" : "hidden" }}
+        >
+          <button
+            type="button"
+            className="btn btn-danger rounded-0 px-3 h-100 d-flex align-items-center justify-content-center"
+            style={{ width: `${SWIPE_REVEAL_WIDTH}px` }}
+            aria-label="Delete expense"
+            onClick={(e) => {
+              e.stopPropagation();
+              setRevealed(false);
+              setTranslate(0, true);
+              onDelete();
+            }}
+          >
+            <Trash2 size={18} />
+          </button>
+        </div>
+      )}
+      <div
+        ref={rowRef}
+        className="bg-body rounded-3"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onClickCapture={onClickCapture}
+        style={{ touchAction: "pan-y" }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export default function Expenses() {
   useDocumentTitle("Expenses");
   // Shared editor state lives in EditorShell so the "Save to GitHub" button
@@ -42,6 +159,52 @@ export default function Expenses() {
   const [calcAmount, setCalcAmount] = useState("");
   const [calcMonths, setCalcMonths] = useState(1);
   const [calcDate, setCalcDate] = useState(() => new Date().toISOString().slice(0, 10));
+
+  // Inline two-step delete for the whole expense, matching the dashboard's
+  // payment-entry pattern: first click arms ("Confirm?"), second removes.
+  // Auto-disarms after a few seconds so it never gets stuck.
+  const [pendingDeleteExpense, setPendingDeleteExpense] = useState(false);
+  const deleteExpenseTimer = useRef(null);
+  useEffect(() => () => clearTimeout(deleteExpenseTimer.current), []);
+
+  // Bulk select: power-user shortcut for acting on several expenses at once
+  // (delete, or reassign category) instead of opening each one individually.
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkSelected, setBulkSelected] = useState(new Set());
+  const [pendingBulkDelete, setPendingBulkDelete] = useState(false);
+  const bulkDeleteTimer = useRef(null);
+  useEffect(() => () => clearTimeout(bulkDeleteTimer.current), []);
+
+  const toggleBulkMode = () => {
+    setBulkMode((prev) => !prev);
+    setBulkSelected(new Set());
+    setPendingBulkDelete(false);
+  };
+  const toggleBulkSelected = (exp) => {
+    setBulkSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(exp)) next.delete(exp);
+      else next.add(exp);
+      return next;
+    });
+  };
+  const handleBulkDeleteClick = () => {
+    if (bulkDeleteTimer.current) clearTimeout(bulkDeleteTimer.current);
+    if (pendingBulkDelete) {
+      const updated = expenses.filter((e) => !bulkSelected.has(e));
+      setRawData({ ...rawData, expenses: updated });
+      setBulkSelected(new Set());
+      setPendingBulkDelete(false);
+    } else {
+      setPendingBulkDelete(true);
+      bulkDeleteTimer.current = setTimeout(() => setPendingBulkDelete(false), 3500);
+    }
+  };
+  const handleBulkReassignCategory = (categoryName) => {
+    const updated = expenses.map((e) => (bulkSelected.has(e) ? { ...e, category: categoryName } : e));
+    setRawData({ ...rawData, expenses: updated });
+    setBulkSelected(new Set());
+  };
 
   const categories = useMemo(() => getCategoryData(rawData || {}), [rawData]);
   const family = useMemo(() => getFamilyData(rawData || {}), [rawData]);
@@ -85,10 +248,12 @@ export default function Expenses() {
     setSelectedIndex(index);
     setActiveView("edit");
     setShowCalculator(false);
+    setPendingDeleteExpense(false);
   };
 
   const handleBackToList = () => {
     setActiveView("list");
+    setPendingDeleteExpense(false);
   };
 
   const updateActiveExpense = (field, value) => {
@@ -160,13 +325,49 @@ export default function Expenses() {
     if (selectedIndex === null || !activeExpense) return;
     const updated = expenses.filter((_, idx) => idx !== selectedIndex);
     setRawData({ ...rawData, expenses: updated });
-    
+
     if (updated.length > 0) {
       setSelectedIndex(Math.max(0, selectedIndex - 1));
     } else {
       setSelectedIndex(null);
     }
     setActiveView("list");
+  };
+
+  // Swipe-to-delete acts on a specific list row directly, regardless of
+  // which expense (if any) is currently open in the edit pane.
+  const handleDeleteExpenseByRef = (exp) => {
+    const updated = expenses.filter((e) => e !== exp);
+    setRawData({ ...rawData, expenses: updated });
+    if (activeExpense === exp) {
+      setSelectedIndex(updated.length > 0 ? 0 : null);
+      setActiveView("list");
+    }
+  };
+
+  const handleDuplicateExpense = () => {
+    if (selectedIndex === null || !activeExpense) return;
+    const copy = {
+      ...activeExpense,
+      name: `${activeExpense.name} (copy)`,
+      entries: [],
+    };
+    const updated = [...expenses];
+    updated.splice(selectedIndex + 1, 0, copy);
+    setRawData({ ...rawData, expenses: updated });
+    setSelectedIndex(selectedIndex + 1);
+    setPendingDeleteExpense(false);
+  };
+
+  const handleDeleteExpenseClick = () => {
+    if (deleteExpenseTimer.current) clearTimeout(deleteExpenseTimer.current);
+    if (pendingDeleteExpense) {
+      setPendingDeleteExpense(false);
+      handleDeleteExpense();
+    } else {
+      setPendingDeleteExpense(true);
+      deleteExpenseTimer.current = setTimeout(() => setPendingDeleteExpense(false), 3500);
+    }
   };
 
   // Calculator logic for spreading one-off costs
@@ -223,20 +424,37 @@ export default function Expenses() {
     const assignedChildrenNames = (exp.children || [])
       .map((childId) => family.children.find((c) => c.id === childId)?.name)
       .filter(Boolean);
+    const isBulkChecked = bulkSelected.has(exp);
 
     return (
-      <div
+      <SwipeToDeleteRow
         key={`${exp.name}-${originalIndex}`}
-        onClick={() => handleSelectExpense(originalIndex)}
+        disabled={bulkMode}
+        onDelete={() => handleDeleteExpenseByRef(exp)}
+      >
+      <div
+        onClick={() => (bulkMode ? toggleBulkSelected(exp) : handleSelectExpense(originalIndex))}
         className={`card p-3 border rounded-3 transition-all ${
-          isSelected
+          isBulkChecked
+            ? "border-primary bg-primary bg-opacity-10 shadow-sm"
+            : isSelected
             ? "border-primary bg-primary bg-opacity-10 shadow-sm"
             : "border-light bg-light"
         }`}
-        style={{ cursor: "pointer", opacity: expired && !isSelected ? 0.6 : 1 }}
+        style={{ cursor: "pointer", opacity: expired && !isSelected && !isBulkChecked ? 0.6 : 1 }}
       >
         <div className="d-flex align-items-center justify-content-between">
           <div className="d-flex align-items-center gap-3">
+            {bulkMode && (
+              <input
+                type="checkbox"
+                className="form-check-input flex-shrink-0"
+                checked={isBulkChecked}
+                onChange={() => toggleBulkSelected(exp)}
+                onClick={(e) => e.stopPropagation()}
+                aria-label={`Select ${exp.name}`}
+              />
+            )}
             <span className="fs-3 bg-white p-2 rounded-3 border shadow-sm">{exp.emoji || "📦"}</span>
             <div>
               <strong className="d-block text-dark small fw-bold">{exp.name}</strong>
@@ -266,21 +484,34 @@ export default function Expenses() {
           </div>
         </div>
       </div>
+      </SwipeToDeleteRow>
     );
   };
 
   return (
     <div className="container-fluid p-0">
-      {/* Top Header Row */}
-      <div className="d-flex align-items-center justify-content-between mb-3 mb-md-4">
+      {/* Top Header Row — stacks below the title on narrow screens instead of
+          squeezing beside it: at 375px two buttons sharing a row with the
+          title had no room left and "Add expense" wrapped its own label onto
+          a second line, so it stood taller than "Select" right next to it. */}
+      <div className="d-flex flex-column flex-sm-row align-items-sm-center justify-content-sm-between gap-2 mb-3 mb-md-4">
         <div>
           <h1 className="h3 fw-bold mb-1 text-dark">Expenses</h1>
           <p className="text-muted small mb-0">Add, edit and manage your monthly costs.</p>
         </div>
-        <div className="d-flex align-items-center gap-2">
+        <div className="d-flex align-items-center gap-2 justify-content-end">
           <button
             type="button"
-            className="btn btn-dark btn-sm d-flex align-items-center gap-1 px-3 py-2 fw-semibold rounded-3 shadow-sm"
+            className={`btn btn-sm d-flex align-items-center gap-1 px-3 py-2 fw-semibold rounded-3 text-nowrap flex-shrink-0 ${
+              bulkMode ? "btn-secondary" : "btn-outline-secondary"
+            }`}
+            onClick={toggleBulkMode}
+          >
+            <span>{bulkMode ? "Done" : "Select"}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-dark btn-sm d-flex align-items-center gap-1 px-3 py-2 fw-semibold rounded-3 shadow-sm text-nowrap flex-shrink-0"
             onClick={handleAddExpense}
           >
             <Plus size={16} />
@@ -289,11 +520,48 @@ export default function Expenses() {
         </div>
       </div>
 
+      {bulkMode && bulkSelected.size > 0 && (
+        <div className="d-flex flex-wrap align-items-center gap-2 bg-light border rounded-3 p-2 mb-3">
+          <span className="small fw-semibold text-muted px-1">{bulkSelected.size} selected</span>
+          <div className="dropdown">
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-dark dropdown-toggle"
+              data-bs-toggle="dropdown"
+              aria-expanded="false"
+            >
+              Move to category…
+            </button>
+            <ul className="dropdown-menu">
+              {categories.map((cat) => (
+                <li key={cat.name}>
+                  <button
+                    type="button"
+                    className="dropdown-item"
+                    onClick={() => handleBulkReassignCategory(cat.name)}
+                  >
+                    {cat.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <button
+            type="button"
+            className={`btn btn-sm d-flex align-items-center gap-1 ${pendingBulkDelete ? "btn-danger" : "btn-outline-danger"}`}
+            onClick={handleBulkDeleteClick}
+          >
+            <Trash2 size={14} />
+            <span>{pendingBulkDelete ? "Confirm?" : `Delete ${bulkSelected.size}`}</span>
+          </button>
+        </div>
+      )}
+
       <div className="row g-4">
         {/* Left Column: Expenses List View */}
         <div
-          className={`col-12 col-xl-5 ${
-            activeView === "edit" ? "d-none d-xl-block" : "d-block"
+          className={`col-12 col-lg-5 ${
+            activeView === "edit" ? "d-none d-lg-block" : "d-block"
           }`}
         >
           <div className="card border-0 shadow-sm p-3 rounded-4 bg-white">
@@ -308,9 +576,6 @@ export default function Expenses() {
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
               </div>
-              <button type="button" className="btn btn-light bg-light border btn-sm p-2 rounded-3 text-muted">
-                <SlidersHorizontal size={14} />
-              </button>
             </div>
 
             <div className="d-flex flex-column gap-2 pe-1">
@@ -337,11 +602,11 @@ export default function Expenses() {
 
         {/* Right Column: Edit Expense Details View */}
         <div
-          className={`col-12 col-xl-7 ${
-            activeView === "list" ? "d-none d-xl-block" : "d-block"
+          className={`col-12 col-lg-7 ${
+            activeView === "list" ? "d-none d-lg-block" : "d-block"
           }`}
         >
-          <div className="d-xl-none mb-3">
+          <div className="d-lg-none mb-3">
             <button
               type="button"
               className="btn btn-outline-secondary btn-sm d-flex align-items-center gap-2 fw-semibold px-3 py-2 rounded-3"
@@ -356,7 +621,12 @@ export default function Expenses() {
             <div className="card border-0 shadow-sm p-4 rounded-4 bg-white">
               <div className="d-flex flex-column flex-sm-row align-items-start align-items-sm-center justify-content-between pb-3 border-bottom mb-4 gap-3">
                 <div className="d-flex align-items-center gap-3">
-                  <span className="fs-1 bg-light p-2 rounded-3 border">{activeExpense.emoji || "📦"}</span>
+                  <EmojiField
+                    value={activeExpense.emoji || "📦"}
+                    onSelect={(emoji) => updateActiveExpense("emoji", emoji)}
+                    size={64}
+                    ariaLabel="Choose expense icon"
+                  />
                   <div>
                     <h4 className="fw-bold mb-1 text-dark">{activeExpense.name}</h4>
                     <div className="d-flex align-items-center gap-2 flex-wrap">
@@ -377,14 +647,28 @@ export default function Expenses() {
                     </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-outline-danger btn-sm d-flex align-items-center justify-content-center gap-1 px-3 py-2 fw-semibold rounded-3 w-auto"
-                  onClick={handleDeleteExpense}
-                >
-                  <Trash2 size={14} />
-                  <span>Delete expense</span>
-                </button>
+                <div className="d-flex gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary d-flex align-items-center justify-content-center gap-1 px-3 py-2 fw-semibold rounded-3 w-auto"
+                    aria-label="Duplicate expense"
+                    onClick={handleDuplicateExpense}
+                  >
+                    <Copy size={14} />
+                    <span>Duplicate</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm d-flex align-items-center justify-content-center gap-1 px-3 py-2 fw-semibold rounded-3 w-auto ${
+                      pendingDeleteExpense ? "btn-danger" : "btn-outline-danger"
+                    }`}
+                    aria-label={pendingDeleteExpense ? "Confirm delete expense" : "Delete expense"}
+                    onClick={handleDeleteExpenseClick}
+                  >
+                    <Trash2 size={14} />
+                    <span>{pendingDeleteExpense ? "Confirm?" : "Delete expense"}</span>
+                  </button>
+                </div>
               </div>
 
               <form className="d-flex flex-column gap-4" onSubmit={(e) => e.preventDefault()}>
@@ -397,7 +681,7 @@ export default function Expenses() {
                   <p className="text-muted small mb-3" style={{ fontSize: "0.75rem" }}>Basic information about this expense.</p>
                   
                   <div className="row g-3">
-                    <div className="col-12 col-md-6">
+                    <div className="col-12 col-md-7">
                       <label className="form-label small fw-semibold text-muted">Expense name</label>
                       <input
                         type="text"
@@ -406,7 +690,7 @@ export default function Expenses() {
                         onChange={(e) => updateActiveExpense("name", e.target.value)}
                       />
                     </div>
-                    <div className="col-12 col-md-4">
+                    <div className="col-12 col-md-5">
                       <label className="form-label small fw-semibold text-muted">Category</label>
                       <select
                         className="form-select form-select-sm bg-white"
@@ -417,15 +701,6 @@ export default function Expenses() {
                           <option key={c.name} value={c.name}>{c.emoji || "📌"} {c.name}</option>
                         ))}
                       </select>
-                    </div>
-                    <div className="col-12 col-md-2">
-                      <label className="form-label small fw-semibold text-muted d-block">Icon</label>
-                      <EmojiField
-                        value={activeExpense.emoji || "📦"}
-                        onSelect={(emoji) => updateActiveExpense("emoji", emoji)}
-                        size={38}
-                        ariaLabel="Choose expense icon"
-                      />
                     </div>
                   </div>
                 </div>
@@ -565,11 +840,22 @@ export default function Expenses() {
                                 onChange={(e) => updatePayerAmount(payer.id, e.target.value)}
                               />
                             </div>
+                            <input
+                              type="range"
+                              className="form-range"
+                              style={{ accentColor: payer.color || "#2563eb" }}
+                              min="0"
+                              max={Math.max(Number(activeExpense.monthlyCost) || 0, amountPaid)}
+                              step="0.01"
+                              value={amountPaid}
+                              onChange={(e) => updatePayerAmount(payer.id, e.target.value)}
+                              aria-label={`${payer.name}'s share`}
+                            />
                             <div className="d-flex align-items-center justify-content-between">
                               <div className="progress flex-grow-1 me-2 bg-light" style={{ height: "4px" }}>
-                                <div 
-                                  className="progress-bar rounded" 
-                                  style={{ width: `${percentage}%`, backgroundColor: payer.color || "#2563eb" }} 
+                                <div
+                                  className="progress-bar rounded"
+                                  style={{ width: `${percentage}%`, backgroundColor: payer.color || "#2563eb" }}
                                 />
                               </div>
                               <small className="text-muted fw-semibold" style={{ fontSize: "0.65rem" }}>{percentage}%</small>
@@ -583,7 +869,10 @@ export default function Expenses() {
                   {/* Payer action buttons: a consistent-size button group. Every
                       button is forced to a single line (with ellipsis as a
                       fallback for long names) so they're always the same
-                      height, whichever row they wrap to on mobile. */}
+                      height, whichever row they wrap to on mobile. Past ~3
+                      payers, individual "X pays all" shortcuts move into a
+                      single dropdown so the row stays scannable regardless of
+                      family size. */}
                   <div className="row g-2">
                     <div className="col-6 col-lg">
                       <button
@@ -594,21 +883,51 @@ export default function Expenses() {
                         Split evenly
                       </button>
                     </div>
-                    {family.payers.map((p) => {
-                      const pColor = p.color || "#2563eb";
-                      return (
-                        <div key={p.id} className="col-6 col-lg">
-                          <button
-                            type="button"
-                            className="btn text-white fw-semibold w-100 py-2 text-truncate"
-                            style={{ backgroundColor: pColor, borderColor: pColor }}
-                            onClick={() => handlePayerPaysAll(p.id)}
-                          >
-                            {p.name} pays all
-                          </button>
-                        </div>
-                      );
-                    })}
+                    {family.payers.length > 3 ? (
+                      <div className="col-6 col-lg dropdown">
+                        <button
+                          type="button"
+                          className="btn btn-dark fw-semibold w-100 py-2 text-truncate dropdown-toggle"
+                          data-bs-toggle="dropdown"
+                          aria-expanded="false"
+                        >
+                          Assign all to…
+                        </button>
+                        <ul className="dropdown-menu">
+                          {family.payers.map((p) => (
+                            <li key={p.id}>
+                              <button
+                                type="button"
+                                className="dropdown-item d-flex align-items-center gap-2"
+                                onClick={() => handlePayerPaysAll(p.id)}
+                              >
+                                <span
+                                  className="rounded-circle flex-shrink-0"
+                                  style={{ width: 10, height: 10, backgroundColor: p.color || "#2563eb" }}
+                                />
+                                {p.name} pays all
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
+                      family.payers.map((p) => {
+                        const pColor = p.color || "#2563eb";
+                        return (
+                          <div key={p.id} className="col-6 col-lg">
+                            <button
+                              type="button"
+                              className="btn text-white fw-semibold w-100 py-2 text-truncate"
+                              style={{ backgroundColor: pColor, borderColor: pColor }}
+                              onClick={() => handlePayerPaysAll(p.id)}
+                            >
+                              {p.name} pays all
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
 

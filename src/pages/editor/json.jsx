@@ -46,16 +46,17 @@ export default function JsonEditor() {
 
   return (
     <div className="container-fluid p-0">
-      {/* Top Header Row */}
-      <div className="d-flex align-items-center justify-content-between mb-3 mb-md-4">
+      {/* Top Header Row — same stack-on-mobile pattern as Expenses/Categories, so the
+          four editor pages behave identically rather than drifting again. */}
+      <div className="d-flex flex-column flex-sm-row align-items-sm-center justify-content-sm-between gap-2 mb-3 mb-md-4">
         <div>
           <h1 className="h3 fw-bold mb-1 text-dark">JSON Editor</h1>
           <p className="text-muted small mb-0">Direct access to underlying database structure.</p>
         </div>
-        <div className="d-flex align-items-center gap-2">
+        <div className="d-flex align-items-center gap-2 justify-content-end">
           <button
             type="button"
-            className="btn btn-dark btn-sm d-flex align-items-center gap-1 px-3 py-2 fw-semibold rounded-3 shadow-sm"
+            className="btn btn-dark btn-sm d-flex align-items-center gap-1 px-3 py-2 fw-semibold rounded-3 shadow-sm text-nowrap flex-shrink-0"
             onClick={handleFormatJson}
           >
             <Sparkles size={16} />
