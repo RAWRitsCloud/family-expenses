@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, Fragment } from "react";
-import { Link } from "react-router-dom";
-import { PencilRuler, LogOut, ChevronDown, Receipt, Plus, Trash2, Pencil, Check, X } from "lucide-react";
+import { LogOut, ChevronDown, Receipt, Plus, Trash2, Pencil, Check, X } from "lucide-react";
+import { SidebarBrand, SidebarNav, SidebarFooter, MobileNavBar, MobileTopHeader } from "../components/Sidebar";
 import {
   getExpenses,
   saveExpenses,
@@ -11,7 +11,6 @@ import {
   GetPayeeTotalsWithNames,
   GetChildTotalsWithNames,
 } from "../api/expensesApi";
-import brandIcon from "../assets/favicon.svg";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -23,6 +22,7 @@ import {
 import ChartDataLabels from "chartjs-plugin-datalabels";
 import { Bar } from "react-chartjs-2";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
+import BottomSheet from "../components/BottomSheet";
 import LoadingSpinner from "../components/LoadingSpinner";
 import { useToast } from "../context/toast";
 
@@ -46,7 +46,9 @@ function formatCurrency(value) {
 
 function safeString(val) {
   if (val === null || val === undefined) return "";
-  if (typeof val === "object") return val.name || val.payee || val.label || JSON.stringify(val);
+  // Malformed payer/category data shouldn't dump raw JSON onto the UI —
+  // fall back to a plain placeholder instead of JSON.stringify(val).
+  if (typeof val === "object") return val.name || val.payee || val.label || "Unknown";
   return String(val);
 }
 
@@ -105,7 +107,42 @@ export default function Dashboard() {
   const { showToast } = useToast();
   // Always the latest payload, so a deferred Undo never works from a stale copy.
   const payloadRef = useRef(null);
+  const [lastEditingSnapshot, setLastEditingSnapshot] = useState(null);
   const [editing, setEditing] = useState(null);
+
+  // A tinted-pill badge (accent-colored text on a pale accent-colored
+  // background) only has contrast in light mode — the same low-alpha tint
+  // sits close in luminance to the text once the page behind it is dark.
+  // In dark mode we fill the pill solidly and switch to white text instead,
+  // which stays legible no matter which hue a family member/category picked.
+  // This has to track the app's actual resolved theme (the data-bs-theme
+  // attribute useThemePreference maintains on <html>), not the OS's raw
+  // prefers-color-scheme — those two disagree whenever someone picks Dark
+  // or Light manually while their OS/browser itself prefers the other, and
+  // reading the media query directly left these badges stuck in light-mode
+  // styling (colored text on a near-transparent tint) while the rest of the
+  // page had already gone dark, making them unreadable against the card.
+  const [isDarkMode, setIsDarkMode] = useState(
+    () => document.documentElement.getAttribute("data-bs-theme") === "dark"
+  );
+  useEffect(() => {
+    const update = () =>
+      setIsDarkMode(document.documentElement.getAttribute("data-bs-theme") === "dark");
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-bs-theme"] });
+    return () => observer.disconnect();
+  }, []);
+  const tintBadgeStyle = (hex) =>
+    isDarkMode
+      ? { backgroundColor: `${hex}55`, color: "#fff", border: `1px solid ${hex}` }
+      : { backgroundColor: `${hex}20`, color: hex, border: `1px solid ${hex}40` };
+  // Rounded-square icon tile (bolder, more saturated than the text badges
+  // above) behind each expense's emoji — same reasoning as tintBadgeStyle:
+  // a 10%-opacity tint reads fine on a white card but disappears on a dark
+  // one, so dark mode gets a stronger fill instead.
+  const tintIconStyle = (hex) => ({
+    backgroundColor: isDarkMode ? `${hex}40` : `${hex}1f`,
+  });
 
   useEffect(() => {
     let ignore = false;
@@ -281,7 +318,11 @@ export default function Dashboard() {
         clamp: true,
         clip: false,
         formatter: (value) => formatCurrency(value),
-        color: "#374151",
+        // Chart.js draws onto a <canvas>, so it can't pick up CSS theme
+        // variables — this hardcoded slate-grey was tuned for a white card
+        // and nearly vanished once the card itself went dark (near-identical
+        // luminance to the card background).
+        color: isDarkMode ? "#e2e8f0" : "#374151",
         font: { weight: "600", size: 12 },
       },
     },
@@ -289,7 +330,7 @@ export default function Dashboard() {
       x: { beginAtZero: true, display: false },
       y: {
         grid: { display: false },
-        ticks: { padding: 6, font: { size: 12 } },
+        ticks: { padding: 6, font: { size: 12 }, color: isDarkMode ? "#e2e8f0" : "#374151" },
       },
     },
     layout: {
@@ -568,56 +609,68 @@ export default function Dashboard() {
     </tr>
   );
 
-  // Mobile: the shared add/edit inputs rendered as a card.
-  const renderEditableCard = (key) => (
-    <div key={key} className="bg-light border rounded-3 p-2" onClick={(e) => e.stopPropagation()}>
-      <div className="d-flex flex-column gap-2">
+  // Mobile: the shared add/edit inputs, presented in a bottom sheet (see
+  // BottomSheet render near the end of this component) rather than pushed
+  // inline into the entries list. A snapshot of the last non-null `editing`
+  // keeps the form visible (read-only) while the sheet plays its close
+  // animation after `editing` has already been nulled.
+  if (editing && editing !== lastEditingSnapshot) {
+    setLastEditingSnapshot(editing);
+  }
+  const renderEditableFields = () => {
+    const fields = editing || lastEditingSnapshot;
+    if (!fields) return null;
+    return (
+    <div className="d-flex flex-column gap-2">
+      <input
+        type="date"
+        className="form-control"
+        value={fields.date}
+        disabled={!editing}
+        onChange={(e) => updateEditing("date", e.target.value)}
+      />
+      <input
+        type="text"
+        className="form-control"
+        placeholder="Description"
+        value={fields.description}
+        disabled={!editing}
+        onChange={(e) => updateEditing("description", e.target.value)}
+      />
+      <div className="input-group">
+        <span className="input-group-text">£</span>
         <input
-          type="date"
-          className="form-control form-control-sm"
-          value={editing.date}
-          onChange={(e) => updateEditing("date", e.target.value)}
+          type="number"
+          step="0.01"
+          min="0"
+          className="form-control"
+          value={fields.amount}
+          disabled={!editing}
+          onChange={(e) => updateEditing("amount", e.target.value)}
         />
-        <input
-          type="text"
-          className="form-control form-control-sm"
-          placeholder="Description"
-          value={editing.description}
-          onChange={(e) => updateEditing("description", e.target.value)}
-        />
-        <div className="input-group input-group-sm">
-          <span className="input-group-text">£</span>
-          <input
-            type="number"
-            step="0.01"
-            min="0"
-            className="form-control"
-            value={editing.amount}
-            onChange={(e) => updateEditing("amount", e.target.value)}
-          />
-        </div>
-        <div className="d-flex justify-content-end gap-2">
-          <button
-            type="button"
-            className="btn btn-sm btn-light border d-inline-flex align-items-center gap-1"
-            aria-label="Cancel"
-            onClick={cancelEdit}
-          >
-            <X size={15} /> Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-success d-inline-flex align-items-center gap-1"
-            aria-label="Save payment"
-            disabled={!editingValid(editing) || entrySaving}
-            onClick={saveEdit}
-          >
-            <Check size={15} /> {entrySaving ? "Saving…" : "Save"}
-          </button>
-        </div>
+      </div>
+      <div className="d-flex justify-content-end gap-2 mt-1">
+        <button
+          type="button"
+          className="btn btn-light border d-inline-flex align-items-center gap-1"
+          aria-label="Cancel"
+          onClick={cancelEdit}
+        >
+          <X size={15} /> Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-success d-inline-flex align-items-center gap-1"
+          aria-label="Save payment"
+          disabled={!editingValid(editing) || entrySaving}
+          onClick={saveEdit}
+        >
+          <Check size={15} /> {entrySaving ? "Saving…" : "Save"}
+        </button>
       </div>
     </div>
-  );
+    );
+  };
 
   const renderRecordButton = (rowKey, rawIndex, className = "") => (
     <button
@@ -678,7 +731,7 @@ export default function Dashboard() {
         {sortedEntries.length > 0 || isAdding(rowKey) ? (
           <>
             <div className="table-responsive">
-              <table className="table table-sm align-middle mb-0 bg-white rounded-3">
+              <table className="table table-sm table-striped align-middle mb-0 bg-white rounded-3">
                 <thead>
                   <tr className="text-uppercase text-muted" style={{ fontSize: "0.75rem" }}>
                     <th>Date</th>
@@ -748,14 +801,10 @@ export default function Dashboard() {
     const visible = showAll ? sortedEntries : sortedEntries.slice(0, 3);
     return (
       <div className="d-flex flex-column gap-2">
-        {isAdding(rowKey) && renderEditableCard("new")}
         {sortedEntries.length > 0
           ? (
             <>
-              {visible.map((entry, i) =>
-                isEditing(entry) ? (
-                  renderEditableCard(i)
-                ) : (
+              {visible.map((entry, i) => (
                   <div
                     key={i}
                     className="d-flex align-items-center justify-content-between gap-2 bg-light border rounded-3 p-2"
@@ -807,9 +856,9 @@ export default function Dashboard() {
               {renderViewAll(rowKey, sortedEntries.length)}
             </>
           )
-          : !isAdding(rowKey) && <div className="text-muted small">No payments recorded yet.</div>}
+          : <div className="text-muted small">No payments recorded yet.</div>}
 
-        {!isAdding(rowKey) && renderRecordButton(rowKey, rawIndex, "mt-1")}
+        {renderRecordButton(rowKey, rawIndex, "mt-1")}
         {renderEntryError()}
       </div>
     );
@@ -820,37 +869,25 @@ export default function Dashboard() {
       <div className="row min-vh-100">
 
         {/* SIDEBAR / TOP NAVIGATION */}
-        <aside className="col-lg-3 col-xl-2 chrome-dark chrome-sticky-down p-3 d-flex flex-column justify-content-between">
+        <aside
+          className="col-lg-3 col-xl-2 bg-dark text-white p-3 d-flex flex-column justify-content-between d-none d-lg-flex"
+          style={{ height: "100vh", position: "sticky", top: 0, overflowY: "auto" }}
+        >
           <div>
-            <div className="d-flex align-items-center justify-content-between mb-lg-4">
-              <Link className="d-flex align-items-center gap-2 text-white text-decoration-none" to="/Dashboard">
-                <img src={brandIcon} alt="" width="38" height="38" />
-                <span>
-                  <strong className="d-block">Our Family Money</strong>
-                  <small className="text-white-50">{familyNames || "Family"}</small>
-                </span>
-              </Link>
-
-              <div className="gap-1 d-flex d-lg-none">
-                {/* Add/Edit Button inside top bar on mobile */}
-                <Link to="/editor" className="btn btn-primary btn-sm d-flex align-items-center gap-1">
-                  <PencilRuler size={16} />
-                  <span>Add/Edit</span>
-                </Link>
-
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  aria-label="Sign out"
-                  className="btn btn-outline-light btn-sm d-flex align-items-center gap-1"
-                >
-                  <LogOut size={16} />
-                </button>
-              </div>
+            <div className="mb-lg-4">
+              <SidebarBrand familyNames={familyNames} />
             </div>
 
+            <div
+              className="text-uppercase text-white-50 fw-bold px-2 mb-2"
+              style={{ fontSize: "0.65rem", letterSpacing: "0.05em" }}
+            >
+              Navigate
+            </div>
+            <SidebarNav payload={payload} />
+
             {/* Total Monthly Card - Desktop Only */}
-            <div className="card text-dark mb-3 d-none d-lg-block">
+            <div className="card bg-white text-dark mb-3 d-none d-lg-block">
               <div className="card-body p-3">
                 <h5 className="card-subtitle mb-2 text-body-secondary small">Monthly</h5>
                 {loading ? (
@@ -859,7 +896,16 @@ export default function Dashboard() {
                   </div>
                 ) : (
                   <>
-                    <h1 className="card-title fs-2 mb-1">{formatCurrency(totalMonthlyCost)}</h1>
+                    <h1
+                      className="card-title fw-bold mb-1"
+                      style={{
+                        fontSize: "clamp(2.25rem, 4vw, 3rem)",
+                        lineHeight: 1.05,
+                        letterSpacing: "-0.02em",
+                      }}
+                    >
+                      {formatCurrency(totalMonthlyCost)}
+                    </h1>
                     <h6 className="card-subtitle text-body-secondary small">{formatCurrency(totalYearlyCost)} per year</h6>
                   </>
                 )}
@@ -904,26 +950,29 @@ export default function Dashboard() {
               })}
             </div>
           </div>
+
+          <SidebarFooter familyNames={familyNames} onLogout={handleLogout} />
         </aside>
 
-        {/* MAIN CONTENT AREA */}
-        <main className="col p-3 p-lg-4">
+        {/* MOBILE TOP HEADER (< lg) */}
+        <MobileTopHeader familyNames={familyNames}>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="btn btn-sm btn-outline-light d-flex align-items-center justify-content-center"
+            aria-label="Logout"
+            title="Logout"
+            style={{ width: "2.25rem", height: "2.25rem" }}
+          >
+            <LogOut size={16} />
+          </button>
+        </MobileTopHeader>
 
-          {/* Add/Edit button for Desktop top corner */}
-          <div className="d-none d-lg-flex justify-content-end mb-3 gap-2">
-            <Link to="/editor" className="btn btn-primary btn-sm d-flex align-items-center gap-1">
-              <PencilRuler size={16} />
-              <span>Add/Edit</span>
-            </Link>
+        {/* MOBILE NAVIGATION (< lg) — fixed to the bottom, see Sidebar.jsx */}
+        <MobileNavBar payload={payload} />
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="btn btn-danger btn-sm d-flex align-items-center gap-1"
-            >
-              <LogOut size={16} />
-            </button>
-          </div>
+        {/* MAIN CONTENT AREA — bottom padding clears the fixed mobile tab bar */}
+        <main className="col p-3 p-lg-4 pb-mobile-nav">
 
           {loading ? (
             <div className="min-vh-100 d-flex align-items-center justify-content-center">
@@ -931,14 +980,26 @@ export default function Dashboard() {
             </div>
           ) : (
           <>
-          {/* MOBILE ONLY: TOTAL MONTHLY CARD */}
-          <div className="card border-0 shadow-sm mb-4 d-lg-none">
-            <div className="card-body p-3">
-              <h6 className="text-uppercase fw-bold text-muted mb-1" style={{ fontSize: "0.75rem" }}>
-                Monthly
-              </h6>
-              <h1 className="card-title fs-2 mb-1 text-dark">{formatCurrency(totalMonthlyCost)}</h1>
-              <h6 className="card-subtitle text-body-secondary small">{formatCurrency(totalYearlyCost)} per year</h6>
+          {/* MOBILE ONLY: headline total — the single number a parent most
+              wants at a glance; the desktop sidebar card above is hidden here. */}
+          <div className="card border-0 shadow-sm rounded-4 bg-white d-lg-none mb-4">
+            <div className="card-body p-3 d-flex align-items-baseline justify-content-between">
+              <div>
+                <h6 className="card-subtitle mb-1 text-body-secondary small">Monthly</h6>
+                <h1
+                  className="card-title fw-bold text-dark mb-0"
+                  style={{
+                    fontSize: "clamp(1.75rem, 8vw, 2.5rem)",
+                    lineHeight: 1.05,
+                    letterSpacing: "-0.02em",
+                  }}
+                >
+                  {formatCurrency(totalMonthlyCost)}
+                </h1>
+              </div>
+              <span className="text-body-secondary small text-end flex-shrink-0 ps-2">
+                {formatCurrency(totalYearlyCost)}<br />per year
+              </span>
             </div>
           </div>
 
@@ -994,7 +1055,11 @@ export default function Dashboard() {
                   <h5 className="card-subtitle mb-2 text-body-secondary">Categories</h5>
                   <h2 className="mb-3">Where it goes</h2>
                   <div className="position-relative flex-grow-1" style={{ height: "320px" }}>
-                    <Bar data={categoryBreakdown} options={chartOptions} />
+                    <Bar
+                      data={categoryBreakdown}
+                      options={chartOptions}
+                      aria-label="Bar chart of monthly cost by category"
+                    />
                   </div>
                 </div>
               </div>
@@ -1007,7 +1072,7 @@ export default function Dashboard() {
                   <h5 className="card-subtitle mb-2 text-body-secondary">Contributors</h5>
                   <h2 className="mb-3">Monthly Split</h2>
 
-                  <div className="row g-3 flex-grow-1 align-content-start overflow-y-auto" style={{ maxHeight: "320px" }}>
+                  <div className="row g-3 flex-grow-1 align-content-start">
                     {payeeTotals.map((payee) => {
                       const percentage =
                         totalMonthlyCost > 0
@@ -1074,7 +1139,7 @@ export default function Dashboard() {
 
           {/* LOWER SECTION: EXPENSES TABLE */}
           <div className="card border-0 shadow-sm">
-            <div className="card-body p-4">
+            <div className="card-body p-3 p-lg-4">
 
               {/* Table Controls */}
               <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
@@ -1141,7 +1206,7 @@ export default function Dashboard() {
 
               {/* DESKTOP: expenses table with expandable payment entries (lg and up) */}
               <div className="table-responsive d-none d-lg-block">
-                <table className="table align-middle">
+                <table className="table table-striped table-hover align-middle">
                   <thead>
                     <tr className="text-uppercase text-muted border-bottom small" style={{ fontSize: "0.75rem" }}>
                       {sortHeader("Expense", "name")}
@@ -1162,7 +1227,17 @@ export default function Dashboard() {
                           <tr className="press" onClick={() => toggleRow(rowKey)} style={{ cursor: "pointer" }}>
                             {/* Name + Emoji */}
                             <td className="fw-bold text-dark">
-                              <span className="me-2">{expense.emoji || catInfo.emoji || "📦"}</span>
+                              <span
+                                className="d-inline-flex align-items-center justify-content-center rounded-3 me-2 flex-shrink-0"
+                                style={{
+                                  width: 28,
+                                  height: 28,
+                                  fontSize: "0.95rem",
+                                  ...tintIconStyle(catInfo.color),
+                                }}
+                              >
+                                {expense.emoji || catInfo.emoji || "📦"}
+                              </span>
                               {expense.name}
                             </td>
 
@@ -1177,12 +1252,7 @@ export default function Dashboard() {
                                       <span
                                         key={childName}
                                         className="badge rounded-pill fw-semibold px-2 py-1"
-                                        style={{
-                                          backgroundColor: `${cColor}20`,
-                                          color: cColor,
-                                          border: `1px solid ${cColor}40`,
-                                          fontSize: "0.75rem",
-                                        }}
+                                        style={{ ...tintBadgeStyle(cColor), fontSize: "0.75rem" }}
                                       >
                                         {childName}
                                       </span>
@@ -1198,12 +1268,7 @@ export default function Dashboard() {
                             <td>
                               <span
                                 className="badge rounded-pill fw-semibold px-2 py-1"
-                                style={{
-                                  backgroundColor: `${catInfo.color}20`,
-                                  color: catInfo.color,
-                                  border: `1px solid ${catInfo.color}40`,
-                                  fontSize: "0.75rem",
-                                }}
+                                style={{ ...tintBadgeStyle(catInfo.color), fontSize: "0.75rem" }}
                               >
                                 <span className="me-1">{catInfo.emoji}</span>
                                 {expense.category}
@@ -1225,12 +1290,7 @@ export default function Dashboard() {
                                     <span
                                       key={`${payeeName}-${pIdx}`}
                                       className="badge rounded-pill px-2 py-1 fw-normal"
-                                      style={{
-                                        backgroundColor: `${pColor}18`,
-                                        color: pColor,
-                                        border: `1px solid ${pColor}40`,
-                                        fontSize: "0.75rem",
-                                      }}
+                                      style={{ ...tintBadgeStyle(pColor), fontSize: "0.75rem" }}
                                     >
                                       <strong className="me-1">{payeeName}</strong>
                                       {formatCurrency(p.amount)}
@@ -1298,7 +1358,15 @@ export default function Dashboard() {
                         {/* Header: emoji + name + estimated monthly */}
                         <div className="d-flex justify-content-between align-items-start gap-2">
                           <div className="d-flex align-items-center gap-2 overflow-hidden">
-                            <span className="fs-4 flex-shrink-0">
+                            <span
+                              className="d-inline-flex align-items-center justify-content-center rounded-3 flex-shrink-0"
+                              style={{
+                                width: 38,
+                                height: 38,
+                                fontSize: "1.25rem",
+                                ...tintIconStyle(catInfo.color),
+                              }}
+                            >
                               {expense.emoji || catInfo.emoji || "📦"}
                             </span>
                             <h5 className="fw-bold mb-0 text-truncate">{expense.name}</h5>
@@ -1321,12 +1389,7 @@ export default function Dashboard() {
                               <span
                                 key={childName}
                                 className="badge rounded-pill fw-semibold px-2 py-1"
-                                style={{
-                                  backgroundColor: `${cColor}20`,
-                                  color: cColor,
-                                  border: `1px solid ${cColor}40`,
-                                  fontSize: "0.75rem",
-                                }}
+                                style={{ ...tintBadgeStyle(cColor), fontSize: "0.75rem" }}
                               >
                                 {childName}
                               </span>
@@ -1334,12 +1397,7 @@ export default function Dashboard() {
                           })}
                           <span
                             className="badge rounded-pill fw-semibold px-2 py-1"
-                            style={{
-                              backgroundColor: `${catInfo.color}20`,
-                              color: catInfo.color,
-                              border: `1px solid ${catInfo.color}40`,
-                              fontSize: "0.75rem",
-                            }}
+                            style={{ ...tintBadgeStyle(catInfo.color), fontSize: "0.75rem" }}
                           >
                             <span className="me-1">{catInfo.emoji}</span>
                             {expense.category}
@@ -1411,6 +1469,15 @@ export default function Dashboard() {
 
         </main>
       </div>
+
+      <BottomSheet
+        open={Boolean(editing)}
+        onClose={cancelEdit}
+        title={editing?.entry ? "Edit payment" : "Record payment"}
+        className="d-lg-none"
+      >
+        {editing && renderEditableFields()}
+      </BottomSheet>
     </div>
   );
 }

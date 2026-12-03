@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import { useDocumentTitle } from "../../hooks/useDocumentTitle";
@@ -13,6 +13,13 @@ export default function Categories() {
 
   const categories = rawData?.categories || [];
   const expenses = rawData?.expenses || [];
+
+  // Inline two-step delete, matching the dashboard's payment-entry pattern:
+  // first click arms ("Confirm?"), second removes. Auto-disarms after a few
+  // seconds so it never gets stuck.
+  const [pendingDeleteIndex, setPendingDeleteIndex] = useState(null);
+  const deleteTimer = useRef(null);
+  useEffect(() => () => clearTimeout(deleteTimer.current), []);
 
   // Display alphabetically while keeping each category's original index so edit
   // and delete still target the right item in the underlying data.
@@ -67,18 +74,30 @@ export default function Categories() {
     });
   };
 
+  const handleDeleteCategoryClick = (index) => {
+    if (deleteTimer.current) clearTimeout(deleteTimer.current);
+    if (pendingDeleteIndex === index) {
+      setPendingDeleteIndex(null);
+      handleDeleteCategory(index);
+    } else {
+      setPendingDeleteIndex(index);
+      deleteTimer.current = setTimeout(() => setPendingDeleteIndex(null), 3500);
+    }
+  };
+
   return (
     <div className="container-fluid p-0">
-      {/* Top Header Row */}
-      <div className="d-flex align-items-center justify-content-between mb-3 mb-md-4">
+      {/* Top Header Row — same stack-on-mobile pattern as Expenses/JSON, so the
+          four editor pages behave identically rather than drifting again. */}
+      <div className="d-flex flex-column flex-sm-row align-items-sm-center justify-content-sm-between gap-2 mb-3 mb-md-4">
         <div>
           <h1 className="h3 fw-bold mb-1 text-dark">Categories</h1>
           <p className="text-muted small mb-0">Organise expenses into budget groups.</p>
         </div>
-        <div className="d-flex align-items-center gap-2">
+        <div className="d-flex align-items-center gap-2 justify-content-end">
           <button
             type="button"
-            className="btn btn-dark btn-sm d-flex align-items-center gap-1 px-3 py-2 fw-semibold rounded-3 shadow-sm"
+            className="btn btn-dark btn-sm d-flex align-items-center gap-1 px-3 py-2 fw-semibold rounded-3 shadow-sm text-nowrap flex-shrink-0"
             onClick={handleAddCategory}
           >
             <Plus size={16} />
@@ -116,15 +135,24 @@ export default function Categories() {
                     />
                     <button
                       type="button"
-                      className="btn btn-outline-danger btn-sm p-2 rounded-3 flex-shrink-0"
-                      onClick={() => handleDeleteCategory(index)}
+                      className={`btn btn-sm rounded-3 flex-shrink-0 ${
+                        pendingDeleteIndex === index ? "btn-danger px-2" : "btn-outline-danger p-2"
+                      }`}
+                      aria-label={pendingDeleteIndex === index ? "Confirm delete category" : "Delete category"}
+                      onClick={() => handleDeleteCategoryClick(index)}
                     >
-                      <Trash2 size={14} />
+                      {pendingDeleteIndex === index ? (
+                        <span className="fw-semibold" style={{ fontSize: "0.7rem" }}>
+                          Confirm?
+                        </span>
+                      ) : (
+                        <Trash2 size={14} />
+                      )}
                     </button>
                   </div>
 
                   <div className="d-flex align-items-center justify-content-between text-muted small pt-2 border-top">
-                    <span>{stat.count} expenses</span>
+                    <span>{stat.count} {stat.count === 1 ? "expense" : "expenses"}</span>
                     <strong className="text-dark">£{stat.total.toFixed(2)} / month</strong>
                   </div>
                 </div>

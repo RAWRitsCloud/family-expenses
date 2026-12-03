@@ -1,17 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Outlet, NavLink, useLocation, useNavigate } from "react-router-dom";
-import brandIcon from "../assets/favicon.svg";
-import {
-  CreditCard,
-  Tag,
-  Users,
-  FileJson,
-  CheckCircle2,
-  CloudUpload,
-  LogOut
-} from "lucide-react";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { CheckCircle2, CloudUpload, LogOut } from "lucide-react";
 import { getExpenses, getFamilyDisplayNames, saveExpenses } from "../api/expensesApi";
 import LoadingSpinner from "../components/LoadingSpinner";
+import { SidebarBrand, SidebarNav, SidebarFooter, MobileNavBar, MobileTopHeader } from "../components/Sidebar";
 import Sheet from "../components/Sheet";
 
 export default function EditorShell() {
@@ -89,6 +81,10 @@ export default function EditorShell() {
     if (ok) navigate("/Dashboard", { state: { payload } });
   };
 
+  const handleLogout = () => {
+    window.location.href = `/.auth/logout`;
+  };
+
   const handleExit = () => {
     if (isDirty) {
       setExitPromptOpen(true);
@@ -111,78 +107,66 @@ export default function EditorShell() {
     }
   };
 
+  const saveStatusLabel = saveError
+    ? "Not saved"
+    : isDirty
+    ? "Unsaved changes"
+    : lastSaved
+    ? "All changes saved"
+    : "Loaded";
+  const saveStatusDetail = lastSaved
+    ? lastSaved.toLocaleTimeString()
+    : isDirty
+    ? "Save to commit to GitHub"
+    : "No changes yet";
+  const saveStatusIconClass = saveError
+    ? "text-danger"
+    : isDirty
+    ? "text-secondary"
+    : lastSaved
+    ? "text-success"
+    : "text-secondary";
+
   return (
     <div className="container-fluid bg-light px-0">
       <div className="row g-0">
 
-        {/* MOBILE CHROME (< lg): translucent header + pill nav, sticky over scrolling content */}
-        <div className="col-12 d-lg-none chrome-sticky">
-        <div className="chrome-dark p-3 d-flex align-items-center justify-content-between">
-          <div className="d-flex align-items-center gap-2 text-truncate pe-2">
-            <img src={brandIcon} alt="" width="38" height="38" className="flex-shrink-0" />
-            <div className="text-truncate">
-              <span className="d-block fw-bold text-truncate" style={{ fontSize: "0.9rem", lineHeight: "1.1" }}>Our Family Money</span>
-              <small className="text-white-50 text-truncate d-block" style={{ fontSize: "0.75rem" }}>{familyNames || "Family"}</small>
-            </div>
-          </div>
+        {/* MOBILE TOP HEADER (< lg) — Exit is dropped here: the bottom tab bar's
+            Dashboard tab already gets you out, so a dedicated button was just a
+            second path to the same place. Logout takes its slot instead, same
+            iconography/size as Dashboard's header so the two stay identical.
+            Logout is last (rightmost) here too, matching its only position on
+            Dashboard's header — otherwise it'd visibly jump left on this screen. */}
+        <MobileTopHeader familyNames={familyNames}>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={isSaving}
+            className="btn btn-sm btn-primary d-flex align-items-center justify-content-center"
+            aria-label={isSaving ? "Saving" : "Save"}
+            title={isSaving ? "Saving..." : "Save"}
+            style={{ width: "2.25rem", height: "2.25rem" }}
+          >
+            {isSaving ? (
+              <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true" />
+            ) : (
+              <CloudUpload size={16} />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="btn btn-sm btn-outline-light d-flex align-items-center justify-content-center"
+            aria-label="Logout"
+            title="Logout"
+            style={{ width: "2.25rem", height: "2.25rem" }}
+          >
+            <LogOut size={16} />
+          </button>
+        </MobileTopHeader>
 
-          <div className="d-flex align-items-center gap-2 flex-shrink-0">
-            <button
-              type="button"
-              className="btn btn-outline-light btn-sm px-3 py-2"
-              style={{ fontSize: "0.85rem" }}
-              onClick={handleExit}
-            >
-              Exit
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm px-3 py-2 fw-semibold rounded-2 border-0 shadow-sm"
-              style={{ fontSize: "0.85rem" }}
-              onClick={handleSave}
-              disabled={isSaving}
-            >
-              {isSaving ? "Saving..." : "Save"}
-            </button>
-          </div>
-        </div>
-
-        {/* 2. MOBILE NAVIGATION PILL BAR (< lg) - Hidden on Desktop */}
-        <div className="chrome-light chrome-edge px-3 py-2 d-flex justify-content-around align-items-center">
-          <NavLink
-            to="/editor/expenses"
-            state={{ payload }}
-            className={({ isActive }) => `btn btn-sm rounded-pill px-3 py-1 fw-semibold text-decoration-none ${isActive ? "btn-primary" : "btn-light text-muted"}`}
-            style={{ fontSize: "0.85rem" }}
-          >
-            Expenses
-          </NavLink>
-          <NavLink
-            to="/editor/categories"
-            state={{ payload }}
-            className={({ isActive }) => `btn btn-sm rounded-pill px-3 py-1 fw-semibold text-decoration-none ${isActive ? "btn-primary" : "btn-light text-muted"}`}
-            style={{ fontSize: "0.85rem" }}
-          >
-            Categories
-          </NavLink>
-          <NavLink
-            to="/editor/family"
-            state={{ payload }}
-            className={({ isActive }) => `btn btn-sm rounded-pill px-3 py-1 fw-semibold text-decoration-none ${isActive ? "btn-primary" : "btn-light text-muted"}`}
-            style={{ fontSize: "0.85rem" }}
-          >
-            Family
-          </NavLink>
-          <NavLink
-            to="/editor/json"
-            state={{ payload }}
-            className={({ isActive }) => `btn btn-sm rounded-pill px-3 py-1 fw-semibold text-decoration-none ${isActive ? "btn-primary" : "btn-light text-muted"}`}
-            style={{ fontSize: "0.85rem" }}
-          >
-            JSON
-          </NavLink>
-        </div>
-        </div>
+        {/* 2. MOBILE NAVIGATION (< lg) - fixed to the bottom, see Sidebar.jsx */}
+        <MobileNavBar payload={payload} />
 
         {/* 3. DESKTOP SIDEBAR - Fixed height block using sticky positioning so items never push down */}
         <aside
@@ -190,126 +174,55 @@ export default function EditorShell() {
           style={{ height: "100dvh", position: "sticky", top: 0, overflowY: "auto" }}
         >
           <div>
-            <div className="d-flex align-items-center justify-content-between mb-4">
-              <div className="d-flex align-items-center gap-2 text-white text-decoration-none">
-                <img src={brandIcon} alt="" width="38" height="38" />
-                <span>
-                  <strong className="d-block">Our Family Money</strong>
-                  <small className="text-white-50">{familyNames || "Family"}</small>
-                </span>
-              </div>
+            <div className="mb-4">
+              <SidebarBrand familyNames={familyNames} />
             </div>
 
             <div className="text-uppercase text-white-50 fw-bold px-2 mb-2" style={{ fontSize: "0.65rem", letterSpacing: "0.05em" }}>
               Edit Centre
             </div>
 
-            <ul className="nav nav-pills flex-column gap-1 mb-auto">
-              <li>
-                <NavLink
-                  to="/editor/expenses"
-                  state={{ payload }}
-                  className={({ isActive }) =>
-                    `nav-link d-flex align-items-center rounded-3 fw-semibold text-decoration-none ${isActive ? "text-white bg-primary shadow-sm" : "text-white-50"
-                    }`
-                  }
-                >
-                  <div className="d-flex align-items-center gap-2">
-                    <CreditCard size={18} />
-                    <span>Expenses</span>
-                  </div>
-                </NavLink>
-              </li>
-
-              <li>
-                <NavLink
-                  to="/editor/categories"
-                  state={{ payload }}
-                  className={({ isActive }) =>
-                    `nav-link d-flex align-items-center rounded-3 fw-semibold text-decoration-none ${isActive ? "text-white bg-primary shadow-sm" : "text-white-50"
-                    }`
-                  }
-                >
-                  <div className="d-flex align-items-center gap-2">
-                    <Tag size={18} />
-                    <span>Categories</span>
-                  </div>
-                </NavLink>
-              </li>
-
-              <li>
-                <NavLink
-                  to="/editor/family"
-                  state={{ payload }}
-                  className={({ isActive }) =>
-                    `nav-link d-flex align-items-center rounded-3 fw-semibold text-decoration-none ${isActive ? "text-white bg-primary shadow-sm" : "text-white-50"
-                    }`
-                  }
-                >
-                  <div className="d-flex align-items-center gap-2">
-                    <Users size={18} />
-                    <span>Family</span>
-                  </div>
-                </NavLink>
-              </li>
-
-              <li>
-                <NavLink
-                  to="/editor/json"
-                  state={{ payload }}
-                  className={({ isActive }) =>
-                    `nav-link d-flex align-items-center rounded-3 fw-semibold text-decoration-none ${isActive ? "text-white bg-primary shadow-sm" : "text-white-50"
-                    }`
-                  }
-                >
-                  <div className="d-flex align-items-center gap-2">
-                    <FileJson size={18} />
-                    <span>JSON</span>
-                  </div>
-                </NavLink>
-              </li>
-            </ul>
+            <SidebarNav payload={payload} />
           </div>
 
-          <div className="mt-4 pt-3 border-top border-secondary border-opacity-25 d-flex flex-column gap-2 flex-shrink-0">
-            <div className="d-flex align-items-center gap-2 px-2 text-muted small">
-              <CheckCircle2
-                size={16}
-                className={`flex-shrink-0 ${saveError ? "text-danger" : lastSaved ? "text-success" : "text-secondary"}`}
-              />
-              <div>
-                <div className="text-white small fw-semibold" style={{ fontSize: "0.8rem" }}>
-                  {saveError ? "Not saved" : lastSaved ? "All changes saved" : "Unsaved changes"}
-                </div>
-                <div className="text-white-50" style={{ fontSize: "0.75rem" }}>
-                  {lastSaved ? lastSaved.toLocaleTimeString() : "Save to commit to GitHub"}
+          <div className="d-flex flex-column flex-shrink-0">
+            <div className="mt-4 pt-3 border-top border-secondary border-opacity-25 d-flex flex-column gap-2">
+              <div className="d-flex align-items-center gap-2 px-2 text-muted small">
+                <CheckCircle2 size={16} className={`flex-shrink-0 ${saveStatusIconClass}`} />
+                <div>
+                  <div className="text-white small fw-semibold" style={{ fontSize: "0.8rem" }}>
+                    {saveStatusLabel}
+                  </div>
+                  <div className="text-white-50" style={{ fontSize: "0.75rem" }}>{saveStatusDetail}</div>
                 </div>
               </div>
+
+              <button
+                type="button"
+                className="btn btn-primary btn-sm w-100 d-flex align-items-center justify-content-center gap-2 py-2 fw-semibold shadow-sm border-0"
+                onClick={handleSave}
+                disabled={isSaving}
+              >
+                <CloudUpload size={16} />
+                <span>{isSaving ? "Saving..." : "Save to GitHub"}</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-dark btn-sm w-100 d-flex align-items-center justify-content-center gap-2 py-2 border border-secondary border-opacity-50 text-light bg-transparent"
+                onClick={handleExit}
+              >
+                <LogOut size={16} />
+                <span>Exit</span>
+              </button>
             </div>
 
-            <button
-              type="button"
-              className="btn btn-primary btn-sm w-100 d-flex align-items-center justify-content-center gap-2 py-2 fw-semibold shadow-sm border-0"
-              onClick={handleSave}
-              disabled={isSaving}
-            >
-              <CloudUpload size={16} />
-              <span>{isSaving ? "Saving..." : "Save to GitHub"}</span>
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-dark btn-sm w-100 d-flex align-items-center justify-content-center gap-2 py-2 border border-secondary border-opacity-50 text-light bg-transparent"
-              onClick={handleExit}
-            >
-              <LogOut size={16} />
-              <span>Exit</span>
-            </button>
+            <SidebarFooter familyNames={familyNames} onLogout={handleLogout} />
           </div>
         </aside>
 
-        {/* 4. MAIN CONTENT AREA */}
-        <main className="col-12 col-lg p-3 p-lg-4 overflow-hidden">
+        {/* 4. MAIN CONTENT AREA — bottom padding clears the fixed mobile tab bar */}
+        <main className="col-12 col-lg p-3 p-lg-4 overflow-hidden pb-mobile-nav">
           {saveError && (
             <div className="alert alert-danger alert-dismissible d-flex align-items-start gap-2 p-3 small mb-3" role="alert">
               <div className="flex-grow-1">

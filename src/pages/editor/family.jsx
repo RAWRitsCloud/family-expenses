@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { useToast } from "../../context/toast";
 import { Plus, Trash2, Heart, Users } from "lucide-react";
@@ -16,6 +17,7 @@ export default function Family() {
   const { showToast } = useToast();
 
   const family = rawData?.family || { children: [], payers: [] };
+  const expenses = rawData?.expenses || [];
 
   // Display alphabetically while keeping each person's original index so edit and
   // delete still target the right item in the underlying data.
@@ -25,6 +27,38 @@ export default function Family() {
   const orderedPayers = (family.payers || [])
     .map((payer, index) => ({ payer, index }))
     .sort((a, b) => (a.payer.name || "").localeCompare(b.payer.name || ""));
+
+  // How many expenses still reference each child/payer — surfaced before a
+  // delete so removing someone doesn't silently orphan existing data.
+  const childExpenseCounts = useMemo(() => {
+    const counts = {};
+    (family.children || []).forEach((child) => {
+      counts[child.id] = expenses.filter((exp) => (exp.children || []).includes(child.id)).length;
+    });
+    return counts;
+  }, [family.children, expenses]);
+
+  const payerExpenseCounts = useMemo(() => {
+    const counts = {};
+    (family.payers || []).forEach((payer) => {
+      counts[payer.id] = expenses.filter(
+        (exp) => exp.paidBy && Object.prototype.hasOwnProperty.call(exp.paidBy, payer.id)
+      ).length;
+    });
+    return counts;
+  }, [family.payers, expenses]);
+
+  // Inline two-step delete, matching the dashboard's payment-entry pattern:
+  // first click arms ("Confirm?"), second removes. Auto-disarms after a few
+  // seconds so it never gets stuck.
+  const [pendingDeleteChild, setPendingDeleteChild] = useState(null);
+  const [pendingDeletePayer, setPendingDeletePayer] = useState(null);
+  const deleteChildTimer = useRef(null);
+  const deletePayerTimer = useRef(null);
+  useEffect(() => () => {
+    clearTimeout(deleteChildTimer.current);
+    clearTimeout(deletePayerTimer.current);
+  }, []);
 
   const updateChildName = (index, newName) => {
     const updatedChildren = [...family.children];
@@ -90,6 +124,17 @@ export default function Family() {
           return { ...prev, family: { ...prev.family, children: list } };
         }),
     });
+  };
+
+  const handleDeleteChildClick = (index) => {
+    if (deleteChildTimer.current) clearTimeout(deleteChildTimer.current);
+    if (pendingDeleteChild === index) {
+      setPendingDeleteChild(null);
+      handleDeleteChild(index);
+    } else {
+      setPendingDeleteChild(index);
+      deleteChildTimer.current = setTimeout(() => setPendingDeleteChild(null), 3500);
+    }
   };
 
   const updatePayerName = (index, newName) => {
@@ -158,10 +203,24 @@ export default function Family() {
     });
   };
 
+  const handleDeletePayerClick = (index) => {
+    if (deletePayerTimer.current) clearTimeout(deletePayerTimer.current);
+    if (pendingDeletePayer === index) {
+      setPendingDeletePayer(null);
+      handleDeletePayer(index);
+    } else {
+      setPendingDeletePayer(index);
+      deletePayerTimer.current = setTimeout(() => setPendingDeletePayer(null), 3500);
+    }
+  };
+
   return (
     <div className="container-fluid px-0 w-100" style={{ maxWidth: "100%", width: "100%" }}>
-      {/* Top Header Row */}
-      <div className="d-flex align-items-center justify-content-between mb-4">
+      {/* Top Header Row — same wrapper as Expenses/Categories/JSON (no action
+          button here today, but the markup stays identical so one added later
+          stacks correctly on mobile instead of silently reintroducing the
+          squeeze-and-wrap bug fixed on Expenses). */}
+      <div className="d-flex flex-column flex-sm-row align-items-sm-center justify-content-sm-between gap-2 mb-4">
         <div>
           <h1 className="h3 fw-bold mb-1 text-dark d-flex align-items-center gap-2">
             <span>Family Hub</span>
@@ -228,13 +287,29 @@ export default function Family() {
                     <div className="col-auto">
                       <button
                         type="button"
-                        className="btn btn-outline-danger btn-sm p-2 rounded-3"
-                        onClick={() => handleDeleteChild(index)}
+                        className={`btn btn-sm rounded-3 ${
+                          pendingDeleteChild === index ? "btn-danger px-2" : "btn-outline-danger p-2"
+                        }`}
+                        aria-label={pendingDeleteChild === index ? "Confirm delete child" : "Delete child"}
+                        onClick={() => handleDeleteChildClick(index)}
                       >
-                        <Trash2 size={14} />
+                        {pendingDeleteChild === index ? (
+                          <span className="fw-semibold" style={{ fontSize: "0.7rem" }}>
+                            Confirm?
+                          </span>
+                        ) : (
+                          <Trash2 size={14} />
+                        )}
                       </button>
                     </div>
                   </div>
+                  {pendingDeleteChild === index && childExpenseCounts[child.id] > 0 ? (
+                    <p className="text-danger small mb-0 mt-2 fw-semibold">
+                      {child.name || "This child"} is tagged on {childExpenseCounts[child.id]}{" "}
+                      {childExpenseCounts[child.id] === 1 ? "expense" : "expenses"} — removing them won't
+                      delete those expenses, but they'll lose this tag.
+                    </p>
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -299,13 +374,29 @@ export default function Family() {
                     <div className="col-auto">
                       <button
                         type="button"
-                        className="btn btn-outline-danger btn-sm p-2 rounded-3"
-                        onClick={() => handleDeletePayer(index)}
+                        className={`btn btn-sm rounded-3 ${
+                          pendingDeletePayer === index ? "btn-danger px-2" : "btn-outline-danger p-2"
+                        }`}
+                        aria-label={pendingDeletePayer === index ? "Confirm delete payer" : "Delete payer"}
+                        onClick={() => handleDeletePayerClick(index)}
                       >
-                        <Trash2 size={14} />
+                        {pendingDeletePayer === index ? (
+                          <span className="fw-semibold" style={{ fontSize: "0.7rem" }}>
+                            Confirm?
+                          </span>
+                        ) : (
+                          <Trash2 size={14} />
+                        )}
                       </button>
                     </div>
                   </div>
+                  {pendingDeletePayer === index && payerExpenseCounts[payer.id] > 0 ? (
+                    <p className="text-danger small mb-0 mt-2 fw-semibold">
+                      {payer.name || "This payer"} pays toward {payerExpenseCounts[payer.id]}{" "}
+                      {payerExpenseCounts[payer.id] === 1 ? "expense" : "expenses"} — removing them won't
+                      delete those expenses, but their share will be lost.
+                    </p>
+                  ) : null}
                 </div>
               ))}
             </div>
