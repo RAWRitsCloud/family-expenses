@@ -507,8 +507,17 @@ export default function Expenses() {
       {/* Top Header Row — stacks below the title on narrow screens instead of
           squeezing beside it: at 375px two buttons sharing a row with the
           title had no room left and "Add expense" wrapped its own label onto
-          a second line, so it stood taller than "Select" right next to it. */}
-      <div className="d-flex flex-column flex-sm-row align-items-sm-center justify-content-sm-between gap-2 mb-3 mb-md-4">
+          a second line, so it stood taller than "Select" right next to it.
+          Hidden on mobile while an expense is open: "Select"/"Add expense"
+          act on the list underneath, which is itself hidden there, and
+          showing them above "Back to Expenses" just stacked three header
+          rows before the content. Desktop keeps it, since both columns
+          are visible side by side. */}
+      <div
+        className={`d-flex flex-column flex-sm-row align-items-sm-center justify-content-sm-between gap-2 mb-3 mb-md-4 ${
+          activeView === "edit" ? "d-none d-lg-flex" : ""
+        }`}
+      >
         <div>
           <h1 className="h3 fw-bold mb-1 text-dark">Expenses</h1>
           <p className="text-muted small mb-0">Add, edit and manage your monthly costs.</p>
