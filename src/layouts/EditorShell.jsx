@@ -4,6 +4,7 @@ import { CheckCircle2, CloudUpload, LogOut } from "lucide-react";
 import { getExpenses, getFamilyDisplayNames, saveExpenses } from "../api/expensesApi";
 import LoadingSpinner from "../components/LoadingSpinner";
 import { SidebarBrand, SidebarNav, SidebarFooter, MobileNavBar, MobileTopHeader } from "../components/Sidebar";
+import Sheet from "../components/Sheet";
 
 export default function EditorShell() {
   const location = useLocation();
@@ -170,7 +171,7 @@ export default function EditorShell() {
         {/* 3. DESKTOP SIDEBAR - Fixed height block using sticky positioning so items never push down */}
         <aside
           className="col-lg-3 col-xl-2 bg-dark text-white p-3 d-none d-lg-flex flex-column justify-content-between"
-          style={{ height: "100vh", position: "sticky", top: 0, overflowY: "auto" }}
+          style={{ height: "100dvh", position: "sticky", top: 0, overflowY: "auto" }}
         >
           <div>
             <div className="mb-4">
@@ -192,7 +193,7 @@ export default function EditorShell() {
                   <div className="text-white small fw-semibold" style={{ fontSize: "0.8rem" }}>
                     {saveStatusLabel}
                   </div>
-                  <div style={{ fontSize: "0.70rem", color: "#6c757d" }}>{saveStatusDetail}</div>
+                  <div className="text-white-50" style={{ fontSize: "0.75rem" }}>{saveStatusDetail}</div>
                 </div>
               </div>
 
@@ -239,64 +240,42 @@ export default function EditorShell() {
 
       </div>
 
-      {/* Unsaved-changes prompt on exit (styled in-app modal, not window.confirm) */}
+      {/* Unsaved-changes prompt on exit: bottom sheet on phones, dialog elsewhere */}
       {exitPromptOpen && (
-        <>
-          <div className="modal fade show d-block" tabIndex="-1" role="dialog" style={{ zIndex: 1055 }}>
-            <div className="modal-dialog modal-dialog-centered">
-              <div className="modal-content border-0 shadow rounded-4">
-                <div className="modal-header border-0 pb-0">
-                  <h5 className="modal-title fw-bold">Unsaved changes</h5>
-                  <button
-                    type="button"
-                    className="btn-close"
-                    aria-label="Keep editing"
-                    onClick={() => setExitPromptOpen(false)}
-                  />
-                </div>
-                <div className="modal-body pt-2">
-                  <p className="text-muted mb-0">
-                    You have unsaved changes. Do you want to save them before leaving?
-                  </p>
-                  {saveError && (
-                    <div className="alert alert-danger py-2 px-3 small mt-3 mb-0">{saveError}</div>
-                  )}
-                </div>
-                <div className="modal-footer border-0 pt-0 flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="btn btn-light"
-                    onClick={() => setExitPromptOpen(false)}
-                  >
-                    Keep editing
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline-danger"
-                    onClick={handleDiscardExit}
-                    disabled={isSaving}
-                  >
-                    Exit without saving
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary d-inline-flex align-items-center gap-2"
-                    onClick={handleSaveExit}
-                    disabled={isSaving}
-                  >
-                    <CloudUpload size={16} />
-                    {isSaving ? "Saving…" : "Save & exit"}
-                  </button>
-                </div>
+        <Sheet title="Unsaved changes" closeLabel="Keep editing" onClose={() => setExitPromptOpen(false)} zIndex={1055}>
+          {({ close }) => (
+            <div className="px-3 pb-3">
+              <p className="text-muted mb-3">
+                You have unsaved changes. Do you want to save them before leaving?
+              </p>
+              {saveError && (
+                <div className="alert alert-danger py-2 px-3 small mb-3">{saveError}</div>
+              )}
+              <div className="d-grid d-sm-flex justify-content-sm-end gap-2">
+                <button type="button" className="btn btn-light py-2" onClick={close}>
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline-danger py-2"
+                  onClick={handleDiscardExit}
+                  disabled={isSaving}
+                >
+                  Exit without saving
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary py-2 d-inline-flex align-items-center justify-content-center gap-2"
+                  onClick={handleSaveExit}
+                  disabled={isSaving}
+                >
+                  <CloudUpload size={16} />
+                  {isSaving ? "Saving…" : "Save & exit"}
+                </button>
               </div>
             </div>
-          </div>
-          <div
-            className="modal-backdrop fade show"
-            style={{ zIndex: 1050 }}
-            onClick={() => setExitPromptOpen(false)}
-          />
-        </>
+          )}
+        </Sheet>
       )}
     </div>
   );

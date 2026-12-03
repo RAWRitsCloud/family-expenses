@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Sun, Moon, MonitorCog } from "lucide-react";
 import { AuthProvider } from "./context/auth";
+import { ToastProvider } from "./context/toast";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { useThemePreference } from "./hooks/useThemePreference";
 
@@ -53,6 +54,7 @@ export default function App() {
   const { preference, setPreference } = useThemePreference();
   return (
     <AuthProvider>
+      <ToastProvider>
       <BrowserRouter>
         <PublicThemeToggle preference={preference} setPreference={setPreference} />
         <Routes>
@@ -78,6 +80,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
+      </ToastProvider>
     </AuthProvider>
   );
 }
