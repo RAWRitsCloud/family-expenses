@@ -98,12 +98,14 @@
         {
           "date": "2026-06-12",
           "description": "Art workshop",
-          "amount": 18
+          "amount": 18,
+          "payerId": "jamie"
         },
         {
           "date": "2026-05-15",
           "description": "Holiday craft session",
-          "amount": 24
+          "amount": 24,
+          "payerId": "grandma"
         }
       ]
     },
@@ -159,7 +161,8 @@
         {
           "date": "2026-04-04",
           "description": "Show costume contribution",
-          "amount": 22
+          "amount": 22,
+          "payerId": "grandpa"
         }
       ]
     },
@@ -197,7 +200,8 @@
         {
           "date": "2026-04-20",
           "description": "Tournament fee",
-          "amount": 12
+          "amount": 12,
+          "payerId": "jamie"
         }
       ],
       "endDate": "2026-06-30"
@@ -255,12 +259,14 @@
         {
           "date": "2026-07-01",
           "description": "Summer camp deposit",
-          "amount": 75
+          "amount": 75,
+          "payerId": "jamie"
         },
         {
           "date": "2026-07-18",
           "description": "Activity balance",
-          "amount": 90
+          "amount": 90,
+          "payerId": "grandpa"
         }
       ]
     },
@@ -364,7 +370,8 @@
         {
           "date": "2026-03-09",
           "description": "Badge assessment",
-          "amount": 6
+          "amount": 6,
+          "payerId": "grandma"
         }
       ]
     },
@@ -402,7 +409,8 @@
         {
           "date": "2026-09-03",
           "description": "Autumn term pass",
-          "amount": 137
+          "amount": 137,
+          "payerId": "jamie"
         }
       ]
     }

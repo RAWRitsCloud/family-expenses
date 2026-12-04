@@ -136,6 +136,7 @@ export function getExpenseData(payload) {
       date: entry?.date || "",
       description: entry?.description || "",
       amount: Number(entry?.amount || 0),
+      payerId: entry?.payerId || null,
     })),
     endDate: expense?.endDate || null,
   }));
@@ -221,6 +222,93 @@ export function GetChildTotalsWithNames(payload) {
       totalAmount,
       childInitial: child?.initial || "",
       childColor: child?.color || "",
+    };
+  });
+}
+
+// Flattens every expense's entries into one global, payments-page-ready list.
+// Each row carries back-pointers (expenseIndex/entryIndex) so an edit/delete
+// can locate the exact entry inside payload.expenses without re-searching.
+export function getAllPaymentEntries(payload) {
+  const expenses = getExpenseData(payload);
+  const { children, payers } = getFamilyData(payload);
+  const categories = getCategoryData(payload);
+  const childMap = new Map(children.map((c) => [c.id, c]));
+  const payerMap = new Map(payers.map((p) => [p.id, p]));
+  const categoryMap = new Map(categories.map((c) => [c.name, c]));
+
+  const rows = [];
+  expenses.forEach((expense, expenseIndex) => {
+    (expense.entries || []).forEach((entry, entryIndex) => {
+      const payer = entry.payerId ? payerMap.get(entry.payerId) : null;
+      const category = categoryMap.get(expense.category);
+      rows.push({
+        id: `${expenseIndex}:${entryIndex}`,
+        expenseIndex,
+        entryIndex,
+        date: entry.date,
+        description: entry.description,
+        amount: entry.amount,
+        payerId: entry.payerId || null,
+        payerName: entry.payerId ? payer?.name || "Unknown contributor" : "Unattributed",
+        payerColor: entry.payerId ? payer?.color || "" : "",
+        expenseName: expense.name,
+        category: expense.category,
+        categoryEmoji: category?.emoji || "📌",
+        categoryColor: category?.color || "",
+        childIds: expense.children,
+        childNames: expense.children.map((id) => childMap.get(id)?.name).filter(Boolean),
+      });
+    });
+  });
+  return rows;
+}
+
+// Per child, per-payer share of that child's monthly cost — the same
+// even-split-across-children logic GetChildTotalsWithNames uses for the
+// whole monthlyCost, applied per payer instead.
+export function getChildPayerBreakdown(payload) {
+  const { children, payers } = getFamilyData(payload);
+  const expenses = getExpenseData(payload);
+  const payerMap = new Map(payers.map((p) => [p.id, p]));
+
+  const totals = new Map(children.map((c) => [c.id, new Map()]));
+
+  expenses.forEach((expense) => {
+    const attachedChildren = expense.children || [];
+    if (attachedChildren.length === 0) return;
+
+    Object.entries(expense.paidBy).forEach(([payerId, amount]) => {
+      if (!amount) return;
+      const perChild = amount / attachedChildren.length;
+      attachedChildren.forEach((childId) => {
+        const childTotals = totals.get(childId);
+        if (!childTotals) return;
+        childTotals.set(payerId, (childTotals.get(payerId) || 0) + perChild);
+      });
+    });
+  });
+
+  return children.map((child) => {
+    const childTotals = totals.get(child.id) || new Map();
+    const payerBreakdown = Array.from(childTotals.entries())
+      .filter(([, amount]) => amount > 0)
+      .map(([payerId, amount]) => {
+        const payer = payerMap.get(payerId);
+        return {
+          payerId,
+          name: payer?.name || "Unknown contributor",
+          color: payer?.color || "",
+          amount,
+        };
+      })
+      .sort((a, b) => b.amount - a.amount);
+
+    return {
+      childId: child.id,
+      name: child.name,
+      childColor: child.color,
+      payers: payerBreakdown,
     };
   });
 }

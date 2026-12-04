@@ -8,10 +8,12 @@ import { useThemePreference } from "./hooks/useThemePreference";
 import Login from "./pages/login";
 import AccessDenied from "./pages/access-denied";
 import Dashboard from "./pages/dashboard";
-import EditorShell from "./layouts/EditorShell";
+import AppShell from "./layouts/AppShell";
 import Expenses from "./pages/editor/expenses";
+import Payments from "./pages/editor/payments";
 import Categories from "./pages/editor/categories";
-import Family from "./pages/editor/family";
+import Children from "./pages/editor/children";
+import Contributors from "./pages/editor/contributors";
 import JsonEditor from "./pages/editor/json";
 
 // Cycles light -> dark -> system (follow OS), so a desktop user can check
@@ -62,17 +64,33 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/access-denied" element={<AccessDenied />} />
 
-          {/* Protected Routes (Requires 'family' role) */}
+          {/* Protected Routes (Requires 'family' role) — all share one AppShell
+              (sidebar/nav/autosave), Dashboard included, so there's one shell
+              implementation instead of two drifting copies. */}
           <Route element={<ProtectedRoute />}>
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/dashboard" element={<Dashboard />} />
+            <Route element={<AppShell />}>
+              <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/expenses" element={<Expenses />} />
+              <Route path="/payments" element={<Payments />} />
+              <Route path="/categories" element={<Categories />} />
+              <Route path="/children" element={<Children />} />
+              <Route path="/contributors" element={<Contributors />} />
+              <Route path="/json" element={<JsonEditor />} />
 
-            <Route path="/editor" element={<EditorShell />}>
-              <Route index element={<Navigate to="/editor/expenses" replace />} />
-              <Route path="expenses" element={<Expenses />} />
-              <Route path="categories" element={<Categories />} />
-              <Route path="family" element={<Family />} />
-              <Route path="json" element={<JsonEditor />} />
+              {/* Legacy /editor/* links — these pages used to live in a separate
+                  "editing mode" section; now every page is a flat, equal peer in
+                  the nav, so redirect any old bookmark/link to its new home. */}
+              <Route path="/editor">
+                <Route index element={<Navigate to="/expenses" replace />} />
+                <Route path="expenses" element={<Navigate to="/expenses" replace />} />
+                <Route path="payments" element={<Navigate to="/payments" replace />} />
+                <Route path="categories" element={<Navigate to="/categories" replace />} />
+                <Route path="children" element={<Navigate to="/children" replace />} />
+                <Route path="contributors" element={<Navigate to="/contributors" replace />} />
+                <Route path="family" element={<Navigate to="/children" replace />} />
+                <Route path="json" element={<Navigate to="/json" replace />} />
+              </Route>
             </Route>
           </Route>
 
