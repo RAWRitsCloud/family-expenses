@@ -232,6 +232,18 @@ function validatePayload(value) {
       if (typeof entry.amount !== "number" || !Number.isFinite(entry.amount) || entry.amount < 0) {
         throw new Error(`Expense ${index + 1}, entry ${entryIndex + 1}: amount must be zero or positive.`);
       }
+      // payerId is optional — existing entries have none. Normalise any
+      // falsy value to null rather than leaving undefined, which doesn't
+      // round-trip reliably through JSON.
+      if (entry.payerId !== undefined && entry.payerId !== null && entry.payerId !== "") {
+        if (typeof entry.payerId !== "string" || !payerIds.has(entry.payerId)) {
+          throw new Error(
+            `Expense ${index + 1}, entry ${entryIndex + 1}: payerId "${entry.payerId}" is not in family.payers.`
+          );
+        }
+      } else {
+        entry.payerId = null;
+      }
     });
   });
 }

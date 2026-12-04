@@ -4,7 +4,9 @@ import { useToast } from "../../context/toast";
 import { Plus, Trash2, Search, ChevronRight, ChevronDown, ArrowLeft, Calculator, Copy } from "lucide-react";
 import { getCategoryData, getFamilyData, isExpenseActive } from "../../api/expensesApi";
 import { useDocumentTitle } from "../../hooks/useDocumentTitle";
+import { formatCurrency } from "../../utils/format";
 import EmojiField from "../../components/EmojiField";
+import { readableTextColor } from "../../components/BadgeList";
 
 // Given a "YYYY-MM-DD" start date and a number of months, returns the last
 // day the spread payment covers (months later, minus a day) as "YYYY-MM-DD".
@@ -148,8 +150,7 @@ function SwipeToDeleteRow({ onDelete, disabled, children }) {
 
 export default function Expenses() {
   useDocumentTitle("Expenses");
-  // Shared editor state lives in EditorShell so the "Save to GitHub" button
-  // persists the edits made here.
+  // Shared state lives in AppShell, which autosaves the edits made here.
   const { payload: rawData, setPayload: setRawData } = useOutletContext();
   const { showToast } = useToast();
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -161,6 +162,7 @@ export default function Expenses() {
   const [calcAmount, setCalcAmount] = useState("");
   const [calcMonths, setCalcMonths] = useState(1);
   const [calcDate, setCalcDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [calcPayerId, setCalcPayerId] = useState("");
 
   // Inline two-step delete for the whole expense, matching the dashboard's
   // payment-entry pattern: first click arms ("Confirm?"), second removes.
@@ -209,6 +211,7 @@ export default function Expenses() {
   };
 
   const categories = useMemo(() => getCategoryData(rawData || {}), [rawData]);
+  const categoryMap = useMemo(() => new Map(categories.map((c) => [c.name, c])), [categories]);
   const family = useMemo(() => getFamilyData(rawData || {}), [rawData]);
   const expenses = rawData?.expenses || [];
 
@@ -418,6 +421,7 @@ export default function Expenses() {
           date: calcDate,
           description: `One-off payment (spread over ${months} month${months === 1 ? "" : "s"})`,
           amount: oneOffAmount,
+          payerId: calcPayerId || null,
         },
       ],
     };
@@ -425,6 +429,7 @@ export default function Expenses() {
     setCalcAmount("");
     setCalcMonths(1);
     setCalcDate(new Date().toISOString().slice(0, 10));
+    setCalcPayerId("");
     setShowCalculator(false);
   };
 
@@ -435,9 +440,10 @@ export default function Expenses() {
     // by default made it look picked before the user had tapped anything.
     const isSelected = activeView === "edit" && originalIndex === selectedIndex;
 
-    const assignedChildrenNames = (exp.children || [])
-      .map((childId) => family.children.find((c) => c.id === childId)?.name)
+    const assignedChildren = (exp.children || [])
+      .map((childId) => family.children.find((c) => c.id === childId))
       .filter(Boolean);
+    const categoryColor = categoryMap.get(exp.category)?.color;
     const isBulkChecked = bulkSelected.has(exp);
 
     return (
@@ -473,12 +479,19 @@ export default function Expenses() {
             <div>
               <strong className="d-block text-dark small fw-bold">{exp.name}</strong>
               <div className="d-flex flex-wrap gap-1 mt-1">
-                {assignedChildrenNames.map((name, i) => (
-                  <span key={i} className="badge bg-white text-secondary border fw-normal" style={{ fontSize: "0.65rem" }}>
-                    {name}
+                {assignedChildren.map((child) => (
+                  <span
+                    key={child.id}
+                    className="badge fw-normal"
+                    style={{ fontSize: "0.65rem", backgroundColor: child.color, color: readableTextColor(child.color) }}
+                  >
+                    {child.name}
                   </span>
                 ))}
-                <span className="badge bg-white text-success border fw-normal" style={{ fontSize: "0.65rem" }}>
+                <span
+                  className="badge fw-normal"
+                  style={{ fontSize: "0.65rem", backgroundColor: categoryColor, color: readableTextColor(categoryColor) }}
+                >
                   {exp.category}
                 </span>
                 {expired && (
@@ -491,8 +504,8 @@ export default function Expenses() {
           </div>
           <div className="d-flex align-items-center gap-2">
             <div className="text-end">
-              <strong className="d-block text-dark small">£{Number(exp.monthlyCost || 0).toFixed(2)}</strong>
-              <small className="text-muted" style={{ fontSize: "0.65rem" }}>/ month</small>
+              <strong className="d-block text-dark small">{formatCurrency(exp.monthlyCost)}</strong>
+              <small className="text-muted" style={{ fontSize: "0.65rem" }}>/month</small>
             </div>
             <ChevronRight size={16} className="text-muted" />
           </div>
@@ -654,15 +667,25 @@ export default function Expenses() {
                     <h4 className="fw-bold mb-1 text-dark">{activeExpense.name}</h4>
                     <div className="d-flex align-items-center gap-2 flex-wrap">
                       <span className="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 fw-semibold px-2 py-1">
-                        £{Number(activeExpense.monthlyCost || 0).toFixed(2)} / month
+                        {formatCurrency(activeExpense.monthlyCost)}/month
                       </span>
-                      <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 fw-semibold px-2 py-1">
+                      <span
+                        className="badge fw-semibold px-2 py-1"
+                        style={{
+                          backgroundColor: categoryMap.get(activeExpense.category)?.color,
+                          color: readableTextColor(categoryMap.get(activeExpense.category)?.color),
+                        }}
+                      >
                         {activeExpense.category}
                       </span>
                       {(activeExpense.children || []).map((childId) => {
                         const childObj = family.children.find(c => c.id === childId);
                         return childObj ? (
-                          <span key={childId} className="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 fw-semibold px-2 py-1">
+                          <span
+                            key={childId}
+                            className="badge fw-semibold px-2 py-1"
+                            style={{ backgroundColor: childObj.color, color: readableTextColor(childObj.color) }}
+                          >
                             {childObj.name}
                           </span>
                         ) : null;
@@ -819,15 +842,15 @@ export default function Expenses() {
                     </div>
                     <small className="fw-bold text-muted text-end" style={{ fontSize: "0.75rem" }}>
                       <span className="d-block">
-                        Total: £{Number(activeExpense.monthlyCost || 0).toFixed(2)}/month
+                        Total: {formatCurrency(activeExpense.monthlyCost)}/month
                       </span>
                       {Math.abs(remainingToSplit) > 0.004 && (
                         <span
                           className={`d-block ${remainingToSplit > 0 ? "text-warning" : "text-danger"}`}
                         >
                           ({remainingToSplit > 0
-                            ? `£${remainingToSplit.toFixed(2)} remaining`
-                            : `£${Math.abs(remainingToSplit).toFixed(2)} over`})
+                            ? `${formatCurrency(remainingToSplit)} remaining`
+                            : `${formatCurrency(Math.abs(remainingToSplit))} over`})
                         </span>
                       )}
                     </small>
@@ -1017,12 +1040,27 @@ export default function Expenses() {
                             onChange={(e) => setCalcMonths(e.target.value)}
                           />
                         </div>
+                        <div className="col-12 col-sm-4">
+                          <label className="form-label small text-muted mb-1">Paid By</label>
+                          <select
+                            className="form-select form-select-sm"
+                            value={calcPayerId}
+                            onChange={(e) => setCalcPayerId(e.target.value)}
+                          >
+                            <option value="">Unattributed</option>
+                            {family.payers.map((payer) => (
+                              <option key={payer.id} value={payer.id}>
+                                {payer.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
 
                       <div className="d-flex align-items-center justify-content-between mt-3 pt-2 border-top flex-wrap gap-2">
                         <div className="small text-muted">
                           <div>
-                            Resulting Monthly Cost: <strong className="text-primary">£{calculatedMonthlySplit}</strong>/mo
+                            Resulting Monthly Cost: <strong className="text-primary">{formatCurrency(calculatedMonthlySplit)}</strong>/month
                           </div>
                           {calculatedEndDate && (
                             <div>

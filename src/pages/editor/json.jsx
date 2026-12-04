@@ -5,7 +5,7 @@ import { useDocumentTitle } from "../../hooks/useDocumentTitle";
 
 export default function JsonEditor() {
   useDocumentTitle("JSON Editor");
-  // Shared editor state lives in EditorShell so JSON edits are included when saving.
+  // Shared state lives in AppShell so JSON edits are included when autosaving.
   const { payload, setPayload } = useOutletContext();
   const [jsonText, setJsonText] = useState("{}");
   const [error, setError] = useState(null);
